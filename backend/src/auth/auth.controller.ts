@@ -24,6 +24,7 @@ import {
 import type { Request, Response } from 'express';
 import { ApiErrors } from '../common/filters/api-errors.decorator';
 import type { EnvironmentVariables } from '../config/environment';
+import { RateLimited } from '../rate-limiting/rate-limited.decorator';
 import { UserProfile } from '../users/dto/user-profile.dto';
 import { AuthService, type SignedIn } from './auth.service';
 import type { AuthenticatedUser } from './authenticated-user';
@@ -39,7 +40,6 @@ import {
   REFRESH_COOKIE,
   setRefreshCookie,
 } from './refresh-cookie';
-import { AuthThrottlerGuard } from './throttling/auth-throttler.guard';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -54,17 +54,18 @@ export class AuthController {
   }
 
   @Public()
-  @UseGuards(AuthThrottlerGuard)
+  @RateLimited('registration')
   @Post('register')
   @ApiOperation({ summary: 'Create an account with the USER role' })
   @ApiCreatedResponse({ type: UserProfile })
-  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT, HttpStatus.TOO_MANY_REQUESTS)
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.CONFLICT)
   register(@Body() body: RegisterDto): Promise<UserProfile> {
     return this.auth.register(body);
   }
 
   @Public()
-  @UseGuards(CsrfGuard, AuthThrottlerGuard)
+  @RateLimited('sign-in')
+  @UseGuards(CsrfGuard)
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
@@ -73,12 +74,7 @@ export class AuthController {
     description: `Returns an access token and sets the refresh token as the HttpOnly cookie "${REFRESH_COOKIE}".`,
   })
   @ApiOkResponse({ type: TokenResponse })
-  @ApiErrors(
-    HttpStatus.BAD_REQUEST,
-    HttpStatus.UNAUTHORIZED,
-    HttpStatus.FORBIDDEN,
-    HttpStatus.TOO_MANY_REQUESTS,
-  )
+  @ApiErrors(HttpStatus.BAD_REQUEST, HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN)
   async login(
     @Body() body: LoginDto,
     @Res({ passthrough: true }) response: Response,
@@ -87,7 +83,8 @@ export class AuthController {
   }
 
   @Public()
-  @UseGuards(CsrfGuard, AuthThrottlerGuard)
+  @RateLimited('session')
+  @UseGuards(CsrfGuard)
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
@@ -98,12 +95,7 @@ export class AuthController {
       'Each refresh token works once. Reusing an old one ends the session. A 409 means a parallel request won; retry with the cookie it received.',
   })
   @ApiOkResponse({ type: TokenResponse })
-  @ApiErrors(
-    HttpStatus.UNAUTHORIZED,
-    HttpStatus.FORBIDDEN,
-    HttpStatus.CONFLICT,
-    HttpStatus.TOO_MANY_REQUESTS,
-  )
+  @ApiErrors(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN, HttpStatus.CONFLICT)
   async refresh(
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
@@ -118,7 +110,8 @@ export class AuthController {
   }
 
   @Public()
-  @UseGuards(CsrfGuard, AuthThrottlerGuard)
+  @RateLimited('session')
+  @UseGuards(CsrfGuard)
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiCookieAuth(REFRESH_COOKIE)
@@ -128,7 +121,7 @@ export class AuthController {
       'Its access tokens stop working immediately. Succeeds even if the session has already ended.',
   })
   @ApiNoContentResponse()
-  @ApiErrors(HttpStatus.FORBIDDEN, HttpStatus.TOO_MANY_REQUESTS)
+  @ApiErrors(HttpStatus.FORBIDDEN)
   async logout(
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,

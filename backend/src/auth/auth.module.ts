@@ -3,9 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
-import { ThrottlerModule } from '@nestjs/throttler';
 import type { EnvironmentVariables } from '../config/environment';
 import { UsersModule } from '../users/users.module';
+import { WalletsModule } from '../wallets/wallets.module';
 import { ACCESS_TOKEN_ALGORITHM } from './access-token';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -14,13 +14,11 @@ import { RolesGuard } from './guards/roles.guard';
 import { JwtStrategy } from './jwt.strategy';
 import { PasswordService } from './password.service';
 import { SessionsService } from './sessions.service';
-import { RedisThrottlerStorage } from './throttling/redis-throttler.storage';
-import { ThrottlerStorageModule } from './throttling/throttler-storage.module';
-import { buildThrottlerOptions } from './throttling/throttler.options';
 
 @Module({
   imports: [
     UsersModule,
+    WalletsModule,
     PassportModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
@@ -33,11 +31,6 @@ import { buildThrottlerOptions } from './throttling/throttler.options';
           expiresIn: config.get('JWT_ACCESS_TTL_SECONDS', { infer: true }),
         },
       }),
-    }),
-    ThrottlerModule.forRootAsync({
-      imports: [ThrottlerStorageModule],
-      inject: [ConfigService, RedisThrottlerStorage],
-      useFactory: buildThrottlerOptions,
     }),
   ],
   controllers: [AuthController],

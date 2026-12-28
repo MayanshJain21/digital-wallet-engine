@@ -7,6 +7,7 @@ import type { UserProfile } from '../users/dto/user-profile.dto';
 import { RoleName } from '../users/entities/role.entity';
 import { UserStatus } from '../users/entities/user.entity';
 import { toProfile, UsersService } from '../users/users.service';
+import { WalletsService } from '../wallets/wallets.service';
 import type { AccessTokenPayload } from './access-token';
 import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
@@ -24,22 +25,26 @@ export class AuthService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly users: UsersService,
+    private readonly wallets: WalletsService,
     private readonly passwords: PasswordService,
     private readonly sessions: SessionsService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService<EnvironmentVariables, true>,
   ) {}
 
+  /** The user, role, wallet and ledger account are created together or not at all. */
   async register(input: RegisterDto): Promise<UserProfile> {
     const passwordHash = await this.passwords.hash(input.password);
 
-    return this.dataSource.transaction((manager) =>
-      this.users.create(
+    return this.dataSource.transaction(async (manager) => {
+      const user = await this.users.create(
         manager,
         { email: input.email, fullName: input.fullName, passwordHash },
         RoleName.User,
-      ),
-    );
+      );
+      await this.wallets.provision(manager, user.id);
+      return user;
+    });
   }
 
   /** Unknown email, wrong password and suspended account are indistinguishable to the caller. */

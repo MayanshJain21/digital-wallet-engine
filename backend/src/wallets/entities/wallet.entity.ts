@@ -13,6 +13,10 @@ import { CURRENCY, type Currency } from '../../common/currency';
 import { paiseTransformer } from '../../common/money/paise';
 import { User } from '../../users/entities/user.entity';
 
+/**
+ * ACTIVE can become FROZEN or CLOSED, and FROZEN can become ACTIVE. CLOSED is final. A trigger
+ * enforces this, along with an unchangeable owner, number and currency.
+ */
 export enum WalletStatus {
   Active = 'ACTIVE',
   Frozen = 'FROZEN',

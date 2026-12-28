@@ -12,6 +12,7 @@ import { Wallet } from '../wallets/entities/wallet.entity';
 import { CreateIdentitySchema1798400000000 } from './migrations/1798400000000-CreateIdentitySchema';
 import { CreateLedgerSchema1798400001000 } from './migrations/1798400001000-CreateLedgerSchema';
 import { CreateAuthSchema1798500000000 } from './migrations/1798500000000-CreateAuthSchema';
+import { GuardWalletLifecycle1798600000000 } from './migrations/1798600000000-GuardWalletLifecycle';
 
 type DatabaseEnvironment = Pick<
   EnvironmentVariables,
@@ -51,6 +52,7 @@ export function buildDatabaseOptions(environment: DatabaseEnvironment): DataSour
       CreateIdentitySchema1798400000000,
       CreateLedgerSchema1798400001000,
       CreateAuthSchema1798500000000,
+      GuardWalletLifecycle1798600000000,
     ],
     // The schema changes only through migrations, which are run as an explicit step.
     synchronize: false,

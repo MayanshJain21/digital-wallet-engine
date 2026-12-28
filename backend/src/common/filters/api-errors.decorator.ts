@@ -6,6 +6,7 @@ const DESCRIPTIONS: Partial<Record<HttpStatus, string>> = {
   [HttpStatus.BAD_REQUEST]: 'The request is invalid. "details" lists each invalid field.',
   [HttpStatus.UNAUTHORIZED]: 'The credentials or token are missing, invalid or expired.',
   [HttpStatus.FORBIDDEN]: 'The caller is not allowed to do this.',
+  [HttpStatus.NOT_FOUND]: 'The requested item does not exist.',
   [HttpStatus.CONFLICT]: 'The request conflicts with the current state.',
   [HttpStatus.TOO_MANY_REQUESTS]: 'Too many requests. See the Retry-After header.',
 };

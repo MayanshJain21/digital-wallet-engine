@@ -158,6 +158,11 @@ export class EnvironmentVariables {
   @Min(1)
   AUTH_RATE_LIMIT_PER_ACCOUNT: number = 20;
 
+  @Transform(({ value }) => toInteger(value))
+  @IsInt()
+  @Min(1)
+  RECIPIENT_LOOKUP_RATE_LIMIT: number = 20;
+
   /** Number of reverse proxies in front of the API. Client addresses are wrong if this is wrong. */
   @Transform(({ value }) => toInteger(value))
   @IsInt()

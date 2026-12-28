@@ -6,18 +6,18 @@ A simulated INR wallet platform designed around a double-entry ledger, with an e
 
 ## Status
 
-The foundation, database schema and authentication API are in place. Financial features are not implemented yet.
+Authentication and read-only wallets are in place. Moving money is not implemented yet.
 
-| Area                                                             | Status    |
-| ---------------------------------------------------------------- | --------- |
-| API foundation: configuration, logging, error handling, API docs | Available |
-| Web app foundation: landing page with live API status            | Available |
-| PostgreSQL schema with migrations and ledger integrity rules     | Available |
-| Redis connection and health checks                               | Available |
-| Authentication and role-based access (API only)                  | Available |
-| Wallet management                                                | Planned   |
-| Deposits, transfers, withdrawals and reversals                   | Planned   |
-| Fraud rules, notifications and dashboards                        | Planned   |
+| Area                                                                 | Status    |
+| -------------------------------------------------------------------- | --------- |
+| API foundation: configuration, logging, error handling, API docs     | Available |
+| Web app foundation: landing page with live API status                | Available |
+| PostgreSQL schema with migrations and ledger integrity rules         | Available |
+| Redis connection and health checks                                   | Available |
+| Authentication and role-based access (API only)                      | Available |
+| Wallets: automatic creation, balance and recipient lookup (API only) | Available |
+| Deposits, transfers, withdrawals and reversals                       | Planned   |
+| Fraud rules, notifications and dashboards                            | Planned   |
 
 ## Technology
 
@@ -32,17 +32,18 @@ The foundation, database schema and authentication API are in place. Financial f
 
 ```
 backend/              NestJS API
-  src/auth/           Sign-in, sessions, guards and rate limiting
+  src/auth/           Sign-in, sessions and guards
   src/cli/            Command-line tools
   src/common/         Errors, logging, validation and money handling
   src/config/         Environment loading and validation
   src/database/       Connection settings and migrations
   src/health/         Health endpoints
   src/redis/          Shared Redis connection
+  src/rate-limiting/  Rate limits shared by all modules
   src/users/          Users and roles
-  src/wallets/        Wallet entity
+  src/wallets/        Wallet creation and read endpoints
   src/transactions/   Transaction entity
-  src/ledger/         Ledger account and entry entities
+  src/ledger/         Ledger accounts and entries
   test/               End-to-end and database integration tests
 frontend/             React single-page app
 docs/                 Technical documentation
@@ -101,6 +102,16 @@ Remove-Item Env:ADMIN_PASSWORD
 
 The prompt keeps the password out of your command history; do not store it in `.env`. Passwords need 12 to 128 characters. Running the command again changes nothing, and it refuses to promote an existing regular account.
 
+### Upgrade an existing database
+
+Users who registered before wallets were introduced need one. After running the migrations, create the missing wallets:
+
+```powershell
+npm run wallets:backfill
+```
+
+It is safe to run more than once.
+
 ## Infrastructure
 
 | Command                         | Purpose                                                     |
@@ -151,21 +162,26 @@ The API validates its environment at startup and exits with a list of problems i
 | `COOKIE_SECURE`               | No       | `true`               | Sends the refresh cookie over HTTPS only. Cannot be `false` in production.   |
 | `AUTH_RATE_LIMIT_PER_CLIENT`  | No       | `10`                 | Attempts per client address per minute, for each of sign-in and registration |
 | `AUTH_RATE_LIMIT_PER_ACCOUNT` | No       | `20`                 | Sign-in attempts per account per 15 minutes                                  |
+| `RECIPIENT_LOOKUP_RATE_LIMIT` | No       | `20`                 | Recipient lookups per user per minute                                        |
 | `TRUST_PROXY_HOPS`            | No       | `0`                  | Number of reverse proxies in front of the API                                |
 
 The development web server forwards `/api` to port 3000. If you change `PORT`, update the proxy in `frontend/vite.config.ts`.
 
 ## API
 
-| Method | Path                    | Description                                                        |
-| ------ | ----------------------- | ------------------------------------------------------------------ |
-| GET    | `/api/v1/health/live`   | Reports that the process is running                                |
-| GET    | `/api/v1/health/ready`  | Returns 200 when PostgreSQL and Redis are reachable, otherwise 503 |
-| POST   | `/api/v1/auth/register` | Creates a user                                                     |
-| POST   | `/api/v1/auth/login`    | Signs in                                                           |
-| POST   | `/api/v1/auth/refresh`  | Exchanges the refresh cookie for new tokens                        |
-| POST   | `/api/v1/auth/logout`   | Ends the session                                                   |
-| GET    | `/api/v1/auth/me`       | Returns the signed-in user. Needs an access token.                 |
+| Method | Path                                        | Description                                                        |
+| ------ | ------------------------------------------- | ------------------------------------------------------------------ |
+| GET    | `/api/v1/health/live`                       | Reports that the process is running                                |
+| GET    | `/api/v1/health/ready`                      | Returns 200 when PostgreSQL and Redis are reachable, otherwise 503 |
+| POST   | `/api/v1/auth/register`                     | Creates a user                                                     |
+| POST   | `/api/v1/auth/login`                        | Signs in                                                           |
+| POST   | `/api/v1/auth/refresh`                      | Exchanges the refresh cookie for new tokens                        |
+| POST   | `/api/v1/auth/logout`                       | Ends the session                                                   |
+| GET    | `/api/v1/auth/me`                           | Returns the signed-in user. Needs an access token.                 |
+| GET    | `/api/v1/wallets/me`                        | Returns your wallet                                                |
+| GET    | `/api/v1/wallets/me/balance`                | Returns your balance                                               |
+| GET    | `/api/v1/wallets/me/status`                 | Returns your wallet's status                                       |
+| GET    | `/api/v1/wallets/recipients/{walletNumber}` | Confirms the name behind a wallet number                           |
 
 Swagger UI documents every request, response and error.
 
@@ -183,7 +199,6 @@ $login = Invoke-RestMethod "$api/login" -Method Post -ContentType 'application/j
 Invoke-RestMethod "$api/me" -Headers @{ Authorization = "Bearer $($login.accessToken)" }
 
 $login = Invoke-RestMethod "$api/refresh" -Method Post -WebSession $session
-Invoke-RestMethod "$api/logout" -Method Post -WebSession $session
 ```
 
 - Each refresh token works once. Reusing an old one ends the session, because it may have been stolen.
@@ -191,6 +206,22 @@ Invoke-RestMethod "$api/logout" -Method Post -WebSession $session
 - If two requests refresh at the same moment, one succeeds and the other receives `409 REFRESH_TOKEN_ALREADY_USED`.
 
 See [docs/authentication.md](docs/authentication.md) for the security design.
+
+### Wallets
+
+Registration creates an empty INR wallet. All wallet endpoints need an access token and return only the caller's own wallet. Continuing the example above:
+
+```powershell
+Invoke-RestMethod 'http://localhost:3000/api/v1/wallets/me/balance' -Headers @{ Authorization = "Bearer $($login.accessToken)" }
+```
+
+```json
+{ "walletNumber": "DW004217783095", "currency": "INR", "balancePaise": "0" }
+```
+
+Amounts are whole paise in a decimal string, so `"150000"` is ₹1,500.00. Sign out with `Invoke-RestMethod "$api/logout" -Method Post -WebSession $session`. The access token stops working immediately.
+
+See [docs/wallets.md](docs/wallets.md) for provisioning, the wallet lifecycle and recipient privacy.
 
 ### Health and errors
 
@@ -231,6 +262,7 @@ Validation errors also include a `details` array listing each invalid field.
 | `npm run lint`                                 | Run ESLint                                   |
 | `npm run typecheck`                            | Check types                                  |
 | `npm run admin:create`                         | Create an administrator                      |
+| `npm run wallets:backfill`                     | Create missing wallets                       |
 | `npm run format`                               | Format all files                             |
 
 Integration tests start their own disposable PostgreSQL and Redis containers and never touch the development database.

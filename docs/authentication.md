@@ -39,7 +39,7 @@ Every route requires an access token unless it is marked `@Public()`, so forgett
 listUsers(@CurrentUser() user: AuthenticatedUser) {}
 ```
 
-Registration always assigns `USER`, and unknown request fields such as `role` are rejected. Administrators are created only with `npm run admin:create` and hold the `ADMIN` role alone.
+Registration always assigns `USER` and creates a [wallet](wallets.md) in the same transaction, and unknown request fields such as `role` are rejected. Administrators are created only with `npm run admin:create` and hold the `ADMIN` role alone.
 
 ## CSRF
 
@@ -52,6 +52,7 @@ Only sign-in, refresh and logout set or read the cookie. The cookie is `SameSite
 | Sign-in and registration, per client | 10 per minute each |
 | Refresh and logout, per client       | 60 per minute each |
 | Sign-in, per account                 | 20 per 15 minutes  |
+| Recipient lookup, per user           | 20 per minute      |
 
 Counters live in Redis and are shared by all API processes. If Redis is down, each process counts in memory, so limits still apply. The per-account limit slows distributed guessing, but it also means someone can block sign-in to an account for up to 15 minutes; existing sessions are unaffected.
 

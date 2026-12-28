@@ -3,7 +3,7 @@ import { ThrottlerGuard, type ThrottlerLimitDetail } from '@nestjs/throttler';
 import type { Response } from 'express';
 
 @Injectable()
-export class AuthThrottlerGuard extends ThrottlerGuard {
+export class RateLimitGuard extends ThrottlerGuard {
   protected override throwThrottlingException(
     context: ExecutionContext,
     detail: ThrottlerLimitDetail,

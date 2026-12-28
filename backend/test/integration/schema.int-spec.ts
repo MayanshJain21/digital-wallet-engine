@@ -130,14 +130,24 @@ describe('database schema', () => {
 
     it.each([
       ['chk_wallets_balance_non_negative', { balancePaise: -1n }],
-      ['chk_wallets_currency', { currency: 'USD' as 'INR' }],
-      ['chk_wallets_wallet_number', { walletNumber: '123' }],
       ['chk_wallets_status', { status: 'LOCKED' as WalletStatus }],
       ['chk_wallets_closed_is_empty', { status: WalletStatus.Closed, balancePaise: 1n }],
     ])('enforces %s', async (constraint, change) => {
       const { wallet } = await createWallet();
 
       await expect(db.getRepository(Wallet).update(wallet.id, change)).rejects.toThrow(constraint);
+    });
+
+    it('accepts only INR and well-formed wallet numbers', async () => {
+      const { id: userId } = await createUser();
+      const wallets = db.getRepository(Wallet);
+
+      await expect(
+        wallets.insert({ userId, walletNumber: 'DW666666666666', currency: 'USD' as 'INR' }),
+      ).rejects.toThrow('chk_wallets_currency');
+      await expect(wallets.insert({ userId, walletNumber: '123' })).rejects.toThrow(
+        'chk_wallets_wallet_number',
+      );
     });
 
     it('allows one wallet per user and keeps owners of wallets', async () => {
@@ -147,6 +157,49 @@ describe('database schema', () => {
         db.getRepository(Wallet).insert({ userId: user.id, walletNumber: 'DW999999999999' }),
       ).rejects.toThrow('uq_wallets_user_id');
       await expect(db.getRepository(User).delete(user.id)).rejects.toThrow('fk_wallets_user');
+    });
+  });
+
+  describe('wallet lifecycle', () => {
+    const { Active, Frozen, Closed } = WalletStatus;
+
+    it.each([
+      [Active, Frozen, true],
+      [Active, Closed, true],
+      [Frozen, Active, true],
+      [Frozen, Closed, false],
+      [Closed, Active, false],
+      [Closed, Frozen, false],
+    ])('%s to %s is allowed: %s', async (from, to, allowed) => {
+      const { wallet } = await createWallet();
+      const wallets = db.getRepository(Wallet);
+      if (from !== Active) await wallets.update(wallet.id, { status: from });
+
+      const change = wallets.update(wallet.id, { status: to });
+      if (allowed) await expect(change).resolves.toMatchObject({ affected: 1 });
+      else await expect(change).rejects.toThrow(/is closed|must be unfrozen/);
+    });
+
+    it('starts every wallet active with a zero balance', async () => {
+      const user = await createUser();
+      const wallet = { userId: user.id, walletNumber: 'DW888888888888' };
+
+      for (const change of [{ balancePaise: 1n }, { status: Frozen }]) {
+        await expect(db.getRepository(Wallet).insert({ ...wallet, ...change })).rejects.toThrow(
+          'must be active with a zero balance',
+        );
+      }
+    });
+
+    it('never changes the owner or number', async () => {
+      const { wallet } = await createWallet();
+      const stranger = await createUser();
+
+      for (const change of [{ userId: stranger.id }, { walletNumber: 'DW777777777777' }]) {
+        await expect(db.getRepository(Wallet).update(wallet.id, change)).rejects.toThrow(
+          'cannot be changed',
+        );
+      }
     });
   });
 

@@ -13,7 +13,10 @@ export async function createTestApp(
     config?: Partial<
       Pick<
         EnvironmentVariables,
-        'SWAGGER_ENABLED' | 'AUTH_RATE_LIMIT_PER_CLIENT' | 'AUTH_RATE_LIMIT_PER_ACCOUNT'
+        | 'SWAGGER_ENABLED'
+        | 'AUTH_RATE_LIMIT_PER_CLIENT'
+        | 'AUTH_RATE_LIMIT_PER_ACCOUNT'
+        | 'RECIPIENT_LOOKUP_RATE_LIMIT'
       >
     >;
   } = {},

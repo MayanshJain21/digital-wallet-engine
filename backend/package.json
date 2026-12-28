@@ -14,7 +14,8 @@
     "migration:revert": "tsc -p tsconfig.build.json && typeorm migration:revert -d dist/database/data-source.js",
     "migration:show": "tsc -p tsconfig.build.json && typeorm migration:show -d dist/database/data-source.js",
     "migration:generate": "tsc -p tsconfig.build.json && typeorm migration:generate -d dist/database/data-source.js",
-    "admin:create": "tsc -p tsconfig.build.json && node dist/cli/create-admin.js"
+    "admin:create": "tsc -p tsconfig.build.json && node dist/cli/create-admin.js",
+    "wallets:backfill": "tsc -p tsconfig.build.json && node dist/cli/backfill-wallets.js"
   },
   "dependencies": {
     "@nestjs/common": "11.2.15",

@@ -27,7 +27,8 @@
     "migration:run": "npm run migration:run --workspace backend",
     "migration:revert": "npm run migration:revert --workspace backend",
     "migration:show": "npm run migration:show --workspace backend",
-    "admin:create": "npm run admin:create --workspace backend"
+    "admin:create": "npm run admin:create --workspace backend",
+    "wallets:backfill": "npm run wallets:backfill --workspace backend"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

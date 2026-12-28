@@ -15,6 +15,7 @@ import type { UserProfile } from '../src/users/dto/user-profile.dto';
 import { RoleName } from '../src/users/entities/role.entity';
 import { User, UserStatus } from '../src/users/entities/user.entity';
 import { createTestApp } from './support/create-test-app';
+import { waitForLockWaiters } from './support/lock-waiters';
 
 const PASSWORD = 'correct horse battery';
 const ORIGIN = 'http://localhost:5173';
@@ -83,20 +84,6 @@ describe('authentication', () => {
       `UPDATE refresh_tokens SET used_at = used_at - interval '1 minute' WHERE session_id = $1`,
       [sessionId],
     );
-
-  async function waitForLockWaiters(expected: number): Promise<void> {
-    const deadline = Date.now() + 5_000;
-    while (Date.now() < deadline) {
-      const [row] = await db.query<{ waiting: number }[]>(
-        `SELECT count(*)::int AS waiting FROM pg_stat_activity
-         WHERE datname = current_database() AND wait_event_type = 'Lock'
-           AND query LIKE '%auth_sessions%FOR UPDATE%'`,
-      );
-      if (row?.waiting === expected) return;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    throw new Error(`Expected ${expected} requests to wait for the session lock`);
-  }
 
   describe('registration', () => {
     it('creates a USER with a normalized email and a hashed password', async () => {
@@ -347,7 +334,7 @@ describe('authentication', () => {
           sessionIdOf(accessToken),
         ]);
         const pending = Promise.all([refresh(cookie.pair), refresh(cookie.pair)]);
-        await waitForLockWaiters(2);
+        await waitForLockWaiters(db, '%auth_sessions%FOR UPDATE%', 2);
         await blocker.commitTransaction();
         responses = await pending;
       } finally {

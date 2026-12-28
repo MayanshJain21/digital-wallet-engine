@@ -7,5 +7,6 @@ Object.assign(process.env, {
   // Tests share one address, so limits are lowered only where they are tested.
   AUTH_RATE_LIMIT_PER_CLIENT: '100000',
   AUTH_RATE_LIMIT_PER_ACCOUNT: '100000',
+  RECIPIENT_LOOKUP_RATE_LIMIT: '100000',
   TRUST_PROXY_HOPS: '1',
 });

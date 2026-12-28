@@ -7,7 +7,9 @@ import { AppConfigModule } from './config/config.module';
 import type { EnvironmentVariables } from './config/environment';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
+import { RateLimitingModule } from './rate-limiting/rate-limiting.module';
 import { RedisModule } from './redis/redis.module';
+import { WalletsModule } from './wallets/wallets.module';
 
 @Module({
   imports: [
@@ -22,7 +24,9 @@ import { RedisModule } from './redis/redis.module';
     }),
     DatabaseModule,
     RedisModule,
+    RateLimitingModule,
     AuthModule,
+    WalletsModule,
     HealthModule,
   ],
 })
