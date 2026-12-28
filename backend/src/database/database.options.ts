@@ -2,6 +2,7 @@ import type { DataSourceOptions } from 'typeorm';
 import { AuthSession } from '../auth/entities/auth-session.entity';
 import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import type { EnvironmentVariables } from '../config/environment';
+import { IdempotencyKey } from '../idempotency/entities/idempotency-key.entity';
 import { LedgerAccount } from '../ledger/entities/ledger-account.entity';
 import { LedgerEntry } from '../ledger/entities/ledger-entry.entity';
 import { Transaction } from '../transactions/entities/transaction.entity';
@@ -13,6 +14,8 @@ import { CreateIdentitySchema1798400000000 } from './migrations/1798400000000-Cr
 import { CreateLedgerSchema1798400001000 } from './migrations/1798400001000-CreateLedgerSchema';
 import { CreateAuthSchema1798500000000 } from './migrations/1798500000000-CreateAuthSchema';
 import { GuardWalletLifecycle1798600000000 } from './migrations/1798600000000-GuardWalletLifecycle';
+import { StrengthenLedger1798700000000 } from './migrations/1798700000000-StrengthenLedger';
+import { CreateIdempotencyKeys1798700001000 } from './migrations/1798700001000-CreateIdempotencyKeys';
 
 type DatabaseEnvironment = Pick<
   EnvironmentVariables,
@@ -47,12 +50,15 @@ export function buildDatabaseOptions(environment: DatabaseEnvironment): DataSour
       LedgerEntry,
       AuthSession,
       RefreshToken,
+      IdempotencyKey,
     ],
     migrations: [
       CreateIdentitySchema1798400000000,
       CreateLedgerSchema1798400001000,
       CreateAuthSchema1798500000000,
       GuardWalletLifecycle1798600000000,
+      StrengthenLedger1798700000000,
+      CreateIdempotencyKeys1798700001000,
     ],
     // The schema changes only through migrations, which are run as an explicit step.
     synchronize: false,

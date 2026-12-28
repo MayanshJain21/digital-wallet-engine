@@ -3,6 +3,7 @@ import { createTestDatabase } from '../support/test-database';
 
 const TABLES = [
   'auth_sessions',
+  'idempotency_keys',
   'ledger_accounts',
   'ledger_entries',
   'refresh_tokens',

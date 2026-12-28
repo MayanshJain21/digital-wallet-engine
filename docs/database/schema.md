@@ -1,6 +1,6 @@
 # Database schema
 
-PostgreSQL 18 is the single source of financial truth. The schema is created only by versioned migrations in `backend/src/database/migrations`; automatic synchronization is disabled. The schema is in place, and registration creates wallets and ledger accounts. The services that post transactions are not implemented yet.
+PostgreSQL 18 is the single source of financial truth. The schema is created only by versioned migrations in `backend/src/database/migrations`; automatic synchronization is disabled. The schema is in place, and registration creates wallets and ledger accounts. [ledger.md](../ledger.md) describes how transactions are posted.
 
 ## Entity relationships
 
@@ -18,6 +18,8 @@ erDiagram
     transactions |o--o{ transactions : reverses
     transactions ||--o{ ledger_entries : "posted as"
     ledger_accounts ||--o{ ledger_entries : contains
+    users ||--o{ idempotency_keys : sends
+    transactions ||--o| idempotency_keys : "result of"
 
     users {
         uuid id PK
@@ -74,6 +76,7 @@ erDiagram
     }
     transactions {
         uuid id PK
+        varchar reference UK
         varchar type
         varchar status
         uuid source_wallet_id FK
@@ -88,6 +91,16 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    idempotency_keys {
+        uuid id PK
+        uuid user_id FK
+        varchar operation
+        varchar key
+        varchar request_fingerprint
+        uuid transaction_id FK, UK
+        json response
+        timestamptz created_at
+    }
     ledger_entries {
         uuid id PK
         bigint entry_number UK
@@ -101,17 +114,18 @@ erDiagram
 
 ## Tables
 
-| Table             | Purpose                                                                                                     |
-| ----------------- | ----------------------------------------------------------------------------------------------------------- |
-| `users`           | People who can sign in. Emails are stored trimmed and in lower case.                                        |
-| `roles`           | Reference data: `USER` and `ADMIN`, created by the migration.                                               |
-| `user_roles`      | Roles granted to each user.                                                                                 |
-| `auth_sessions`   | One sign-in on one device, with its expiry and revocation.                                                  |
-| `refresh_tokens`  | Hashes of issued refresh tokens. Used ones are kept to detect reuse.                                        |
-| `wallets`         | One INR wallet per user, with its current balance and status (`ACTIVE`, `FROZEN`, `CLOSED`).                |
-| `ledger_accounts` | One `CUSTOMER` account per wallet, plus the `SYSTEM` accounts `DEPOSIT_CLEARING` and `WITHDRAWAL_CLEARING`. |
-| `transactions`    | Every financial request and its outcome, including those that did not move money.                           |
-| `ledger_entries`  | The debit and credit lines of posted transactions.                                                          |
+| Table              | Purpose                                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `users`            | People who can sign in. Emails are stored trimmed and in lower case.                                        |
+| `roles`            | Reference data: `USER` and `ADMIN`, created by the migration.                                               |
+| `user_roles`       | Roles granted to each user.                                                                                 |
+| `auth_sessions`    | One sign-in on one device, with its expiry and revocation.                                                  |
+| `refresh_tokens`   | Hashes of issued refresh tokens. Used ones are kept to detect reuse.                                        |
+| `wallets`          | One INR wallet per user, with its current balance and status (`ACTIVE`, `FROZEN`, `CLOSED`).                |
+| `ledger_accounts`  | One `CUSTOMER` account per wallet, plus the `SYSTEM` accounts `DEPOSIT_CLEARING` and `WITHDRAWAL_CLEARING`. |
+| `transactions`     | Every financial request and its outcome, including those that did not move money.                           |
+| `ledger_entries`   | The debit and credit lines of posted transactions.                                                          |
+| `idempotency_keys` | One row per completed financial request, with its fingerprint and response, for safe retries.               |
 
 ## Monetary precision
 
@@ -145,25 +159,30 @@ Clearing balances are calculated from entries, not stored. Storing them would ma
 
 Rules live in the database, so an application bug cannot break them.
 
-| Rule                                                                                  | Enforced by                                                      |
-| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Customer balances are never negative                                                  | `chk_wallets_balance_non_negative`                               |
-| A closed wallet is empty                                                              | `chk_wallets_closed_is_empty`                                    |
-| A new wallet is active with a zero balance                                            | `trg_wallets_guard_insert`                                       |
-| A wallet's owner, number and currency never change, and a closed wallet never changes | `trg_wallets_guard_update`                                       |
-| A frozen wallet must be unfrozen before it is closed                                  | `trg_wallets_guard_update`                                       |
-| A user has one wallet, and a wallet has one ledger account                            | `uq_wallets_user_id`, `uq_ledger_accounts_wallet_id`             |
-| Only INR is accepted                                                                  | `currency` check on wallets, accounts and transactions           |
-| Wallets fit the transaction type, and self-transfers are impossible                   | `chk_transactions_wallets`                                       |
-| A posted transaction has debits and credits that each equal its amount                | Deferred triggers on `transactions` and `ledger_entries`         |
-| A transaction that is not posted has no entries                                       | The same deferred triggers                                       |
-| Entries cannot be updated, deleted or truncated                                       | `trg_ledger_entries_immutable`, `trg_ledger_entries_no_truncate` |
-| Transactions cannot be deleted, and only a pending one can be settled                 | `trg_transactions_no_delete`, `trg_transactions_guard_update`    |
-| A transaction is reversed at most once, but a failed reversal can be retried          | `uq_transactions_posted_reversal`                                |
+| Rule                                                                                  | Enforced by                                                        |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Customer balances are never negative                                                  | `chk_wallets_balance_non_negative`                                 |
+| A closed wallet is empty                                                              | `chk_wallets_closed_is_empty`                                      |
+| A new wallet is active with a zero balance                                            | `trg_wallets_guard_insert`                                         |
+| A wallet's owner, number and currency never change, and a closed wallet never changes | `trg_wallets_guard_update`                                         |
+| A frozen wallet must be unfrozen before it is closed                                  | `trg_wallets_guard_update`                                         |
+| A user has one wallet, and a wallet has one ledger account                            | `uq_wallets_user_id`, `uq_ledger_accounts_wallet_id`               |
+| Only INR is accepted                                                                  | `currency` check on wallets, accounts and transactions             |
+| Wallets fit the transaction type, and self-transfers are impossible                   | `chk_transactions_wallets`                                         |
+| A posted transaction has debits and credits that each equal its amount                | Deferred triggers on `transactions` and `ledger_entries`           |
+| A transaction that is not posted has no entries                                       | The same deferred triggers                                         |
+| Entries cannot be updated, deleted or truncated                                       | `trg_ledger_entries_immutable`, `trg_ledger_entries_no_truncate`   |
+| Ledger accounts cannot be changed or deleted                                          | `trg_ledger_accounts_immutable`, `trg_ledger_accounts_no_truncate` |
+| Entries are posted to the accounts of the transaction's own wallets                   | The same deferred triggers                                         |
+| A transaction reference is unique and permanent                                       | `uq_transactions_reference`, `trg_transactions_guard_update`       |
+| A user can use an idempotency key once per operation                                  | `uq_idempotency_keys_user_operation_key`                           |
+| An idempotency key is never saved without its result                                  | `trg_idempotency_keys_complete`                                    |
+| Transactions cannot be deleted, and only a pending one can be settled                 | `trg_transactions_no_delete`, `trg_transactions_guard_update`      |
+| A transaction is reversed at most once, but a failed reversal can be retried          | `uq_transactions_posted_reversal`                                  |
 
 The balance triggers run at commit, because a transaction and its entries are written by several statements. If they do not balance, the whole database transaction rolls back.
 
-These rules do not check that `wallets.balance_paise` matches the ledger, or that entries touch the accounts of the wallets named in the transaction. The posting service is responsible for both, and reconciliation is planned to verify them. A database owner can also disable triggers, so production deployments should run the API with a role that does not own the tables.
+These rules do not check that `wallets.balance_paise` matches the ledger. The posting service is responsible for that, and reconciliation is planned to verify it. A database owner can also disable triggers, so production deployments should run the API with a role that does not own the tables.
 
 ## Transaction status
 

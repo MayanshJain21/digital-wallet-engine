@@ -9,6 +9,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { REQUEST_ID_HEADER } from './common/logging/logger.options';
 import { createValidationPipe } from './common/validation/validation.pipe';
 import type { EnvironmentVariables } from './config/environment';
+import { REPLAYED_HEADER } from './idempotency/idempotency-key.decorator';
 
 /** Shared by main.ts and the end-to-end tests, so tests exercise the real HTTP configuration. */
 export function configureApp(app: NestExpressApplication): void {
@@ -21,7 +22,7 @@ export function configureApp(app: NestExpressApplication): void {
   app.enableCors({
     origin: config.get('CORS_ORIGINS', { infer: true }),
     credentials: true,
-    exposedHeaders: [REQUEST_ID_HEADER, 'Retry-After'],
+    exposedHeaders: [REQUEST_ID_HEADER, REPLAYED_HEADER, 'Retry-After'],
   });
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(createValidationPipe());

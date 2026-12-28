@@ -1,0 +1,114 @@
+import { Injectable } from '@nestjs/common';
+import { type EntityManager, In } from 'typeorm';
+import { type LedgerParty, LedgerService } from '../ledger/ledger.service';
+import { Wallet, WalletStatus } from '../wallets/entities/wallet.entity';
+import {
+  Transaction,
+  TransactionStatus,
+  type TransactionType,
+} from './entities/transaction.entity';
+import { MAX_WALLET_BALANCE_PAISE } from './transaction-limits';
+import { generateTransactionReference } from './transaction-reference';
+import {
+  BalanceLimitExceededException,
+  InsufficientFundsException,
+  WalletNotActiveException,
+} from './transaction.exceptions';
+
+export interface PostingRequest {
+  type: TransactionType;
+  initiatedByUserId: string;
+  amountPaise: bigint;
+  /** Where the money comes from. This account is debited. */
+  from: LedgerParty;
+  /** Where the money goes. This account is credited. */
+  to: LedgerParty;
+  description: string | null;
+}
+
+export interface PostedTransaction {
+  transaction: Transaction;
+  /** New balances of the wallets involved, by wallet ID. */
+  balances: ReadonlyMap<string, bigint>;
+}
+
+/** The only code that changes a wallet balance. */
+@Injectable()
+export class PostingService {
+  constructor(private readonly ledger: LedgerService) {}
+
+  /**
+   * Moves money between two parties: locks the wallets, checks them, then writes the transaction,
+   * its ledger entries and the new balances. The caller supplies the database transaction and must
+   * let it roll back if this throws.
+   */
+  async post(manager: EntityManager, request: PostingRequest): Promise<PostedTransaction> {
+    if (!manager.queryRunner?.isTransactionActive) {
+      throw new Error('Posting requires an active database transaction');
+    }
+
+    const { amountPaise } = request;
+    const sourceWalletId = walletIdOf(request.from);
+    const destinationWalletId = walletIdOf(request.to);
+    const wallets = await this.lockWallets(manager, [sourceWalletId, destinationWalletId]);
+
+    const balances = new Map<string, bigint>();
+    for (const wallet of wallets) {
+      if (wallet.status !== WalletStatus.Active) throw new WalletNotActiveException(wallet.status);
+
+      const isSource = wallet.id === sourceWalletId;
+      const balance = wallet.balancePaise + (isSource ? -amountPaise : amountPaise);
+      if (balance < 0n) throw new InsufficientFundsException();
+      if (!isSource && balance > MAX_WALLET_BALANCE_PAISE) {
+        throw new BalanceLimitExceededException();
+      }
+      balances.set(wallet.id, balance);
+    }
+
+    const transaction = await manager.save(Transaction, {
+      reference: generateTransactionReference(),
+      type: request.type,
+      status: TransactionStatus.Posted,
+      sourceWalletId,
+      destinationWalletId,
+      initiatedByUserId: request.initiatedByUserId,
+      amountPaise,
+      description: request.description,
+      postedAt: new Date(),
+    });
+    await this.ledger.record(manager, {
+      transactionId: transaction.id,
+      amountPaise,
+      debit: request.from,
+      credit: request.to,
+    });
+    for (const [walletId, balancePaise] of balances) {
+      await manager.update(Wallet, walletId, { balancePaise });
+    }
+
+    return { transaction, balances };
+  }
+
+  /**
+   * Locks in ascending ID order. Two postings that share wallets therefore wait for each other
+   * instead of deadlocking, and each reads the balance the previous one committed.
+   */
+  private async lockWallets(manager: EntityManager, ids: (string | null)[]): Promise<Wallet[]> {
+    const walletIds = ids.filter((id) => id !== null);
+    if (new Set(walletIds).size !== walletIds.length) {
+      throw new Error('A posting needs two different parties');
+    }
+
+    const wallets = await manager.find(Wallet, {
+      where: { id: In(walletIds) },
+      order: { id: 'ASC' },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (wallets.length !== walletIds.length) throw new Error('A wallet in the posting is missing');
+    return wallets;
+  }
+}
+
+function walletIdOf(party: LedgerParty): string | null {
+  return 'walletId' in party ? party.walletId : null;
+}

@@ -7,6 +7,7 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryColumn,
+  Unique,
   UpdateDateColumn,
 } from 'typeorm';
 import { CURRENCY, type Currency } from '../../common/currency';
@@ -31,6 +32,7 @@ export enum TransactionStatus {
 }
 
 @Entity('transactions')
+@Unique('uq_transactions_reference', ['reference'])
 @Index('idx_transactions_source_wallet', ['sourceWalletId', 'createdAt', 'id'])
 @Index('idx_transactions_destination_wallet', ['destinationWalletId', 'createdAt', 'id'])
 @Index('idx_transactions_initiated_by', ['initiatedByUserId'])
@@ -39,6 +41,7 @@ export enum TransactionStatus {
   unique: true,
   where: `status = 'POSTED'`,
 })
+@Check('chk_transactions_reference', `reference ~ '^TXN-[0-9A-Z]{16}$'`)
 @Check('chk_transactions_type', `type IN ('DEPOSIT', 'WITHDRAWAL', 'TRANSFER', 'REVERSAL')`)
 @Check(
   'chk_transactions_status',
@@ -72,6 +75,10 @@ export class Transaction {
     primaryKeyConstraintName: 'pk_transactions',
   })
   id: string;
+
+  /** Public identifier for receipts and support. */
+  @Column({ type: 'varchar', length: 20 })
+  reference: string;
 
   @Column({ type: 'varchar', length: 20 })
   type: TransactionType;

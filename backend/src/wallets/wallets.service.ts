@@ -69,8 +69,9 @@ export class WalletsService {
     }
   }
 
-  async getByOwner(userId: string): Promise<Wallet> {
-    const wallet = await this.dataSource.getRepository(Wallet).findOneBy({ userId });
+  /** Pass the manager of an active transaction to read inside it. */
+  async getByOwner(userId: string, manager = this.dataSource.manager): Promise<Wallet> {
+    const wallet = await manager.findOneBy(Wallet, { userId });
     if (!wallet) throw new WalletNotFoundException();
     return wallet;
   }

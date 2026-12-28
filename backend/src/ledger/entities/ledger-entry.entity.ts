@@ -42,7 +42,7 @@ export class LedgerEntry {
   })
   entryNumber: string;
 
-  @Column({ name: 'transaction_id', type: 'uuid' })
+  @Column({ name: 'transaction_id', type: 'uuid', update: false })
   transactionId: string;
 
   @ManyToOne(() => Transaction, { onDelete: 'RESTRICT' })
@@ -52,7 +52,7 @@ export class LedgerEntry {
   })
   transaction?: Transaction;
 
-  @Column({ name: 'ledger_account_id', type: 'uuid' })
+  @Column({ name: 'ledger_account_id', type: 'uuid', update: false })
   ledgerAccountId: string;
 
   @ManyToOne(() => LedgerAccount, { onDelete: 'RESTRICT' })
@@ -62,12 +62,17 @@ export class LedgerEntry {
   })
   ledgerAccount?: LedgerAccount;
 
-  @Column({ type: 'varchar', length: 6 })
+  @Column({ type: 'varchar', length: 6, update: false })
   direction: EntryDirection;
 
-  @Column({ name: 'amount_paise', type: 'bigint', transformer: paiseTransformer })
+  @Column({ name: 'amount_paise', type: 'bigint', transformer: paiseTransformer, update: false })
   amountPaise: bigint;
 
-  @Column({ name: 'created_at', type: 'timestamptz', default: () => 'clock_timestamp()' })
+  @Column({
+    name: 'created_at',
+    type: 'timestamptz',
+    default: () => 'clock_timestamp()',
+    update: false,
+  })
   createdAt: Date;
 }

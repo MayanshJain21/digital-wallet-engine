@@ -1,15 +1,15 @@
 # Wallets
 
-Each customer has one INR wallet. The API can create and read wallets; moving money is not implemented yet, so every balance is zero.
+Each customer has one INR wallet. A wallet starts empty and is filled with [simulated deposits](ledger.md).
 
 ## Structure
 
 A wallet has two parts:
 
 - A row in `wallets`, holding the public number, status and current balance.
-- A customer account in `ledger_accounts`, to which debits and credits will be posted.
+- A customer account in `ledger_accounts`, to which debits and credits are posted.
 
-The stored balance makes reads and spending checks fast. The ledger will explain how the balance came about. Both must always agree.
+The stored balance makes reads and spending checks fast. The ledger explains how the balance came about. Both must always agree.
 
 ## Provisioning
 
@@ -55,11 +55,11 @@ stateDiagram-v2
     CLOSED --> [*]
 ```
 
-| Status   | Meaning                                                     |
-| -------- | ----------------------------------------------------------- |
-| `ACTIVE` | Fully usable                                                |
-| `FROZEN` | Restricted by the platform. It can still be viewed.         |
-| `CLOSED` | Permanently ended. It has a zero balance and cannot reopen. |
+| Status   | Meaning                                                      |
+| -------- | ------------------------------------------------------------ |
+| `ACTIVE` | Fully usable                                                 |
+| `FROZEN` | Restricted by the platform. It can be viewed but not funded. |
+| `CLOSED` | Permanently ended. It has a zero balance and cannot reopen.  |
 
 A frozen wallet must be unfrozen before it can be closed, so closing cannot bypass a restriction. The database enforces these rules and also refuses to change a wallet's owner, number or currency. No endpoint changes the status yet.
 
@@ -67,7 +67,7 @@ A frozen wallet must be unfrozen before it can be closed, so closing cannot bypa
 
 Balances are whole paise: `BIGINT` in PostgreSQL, `bigint` in TypeScript and a decimal string in JSON, so `"150000"` is ₹1,500.00. Clients should use `BigInt` or a decimal library and never `parseFloat`.
 
-Balances are read from PostgreSQL on every request and are not cached. No endpoint sets a balance; only the future transaction engine will change one.
+Balances are read from PostgreSQL on every request and are not cached. No endpoint sets a balance; only the [posting service](ledger.md#atomicity-and-locking) changes one.
 
 ## Endpoints
 

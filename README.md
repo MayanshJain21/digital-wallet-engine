@@ -6,18 +6,19 @@ A simulated INR wallet platform designed around a double-entry ledger, with an e
 
 ## Status
 
-Authentication and read-only wallets are in place. Moving money is not implemented yet.
+Authentication, wallets, the double-entry ledger and simulated deposits are in place. Transfers and withdrawals are not implemented yet.
 
-| Area                                                                 | Status    |
-| -------------------------------------------------------------------- | --------- |
-| API foundation: configuration, logging, error handling, API docs     | Available |
-| Web app foundation: landing page with live API status                | Available |
-| PostgreSQL schema with migrations and ledger integrity rules         | Available |
-| Redis connection and health checks                                   | Available |
-| Authentication and role-based access (API only)                      | Available |
-| Wallets: automatic creation, balance and recipient lookup (API only) | Available |
-| Deposits, transfers, withdrawals and reversals                       | Planned   |
-| Fraud rules, notifications and dashboards                            | Planned   |
+| Area                                                                                  | Status    |
+| ------------------------------------------------------------------------------------- | --------- |
+| API foundation: configuration, logging, error handling, API docs                      | Available |
+| Web app foundation: landing page with live API status                                 | Available |
+| PostgreSQL schema with migrations and ledger integrity rules                          | Available |
+| Redis connection and health checks                                                    | Available |
+| Authentication and role-based access (API only)                                       | Available |
+| Wallets: automatic creation, balance and recipient lookup (API only)                  | Available |
+| Double-entry ledger, idempotent simulated deposits and transaction history (API only) | Available |
+| Transfers, withdrawals and reversals                                                  | Planned   |
+| Fraud rules, notifications and dashboards                                             | Planned   |
 
 ## Technology
 
@@ -42,8 +43,9 @@ backend/              NestJS API
   src/rate-limiting/  Rate limits shared by all modules
   src/users/          Users and roles
   src/wallets/        Wallet creation and read endpoints
-  src/transactions/   Transaction entity
-  src/ledger/         Ledger accounts and entries
+  src/transactions/   Posting engine, deposits and history
+  src/idempotency/    Safe retries for financial requests
+  src/ledger/         Double-entry ledger
   test/               End-to-end and database integration tests
 frontend/             React single-page app
 docs/                 Technical documentation
@@ -182,6 +184,9 @@ The development web server forwards `/api` to port 3000. If you change `PORT`, u
 | GET    | `/api/v1/wallets/me/balance`                | Returns your balance                                               |
 | GET    | `/api/v1/wallets/me/status`                 | Returns your wallet's status                                       |
 | GET    | `/api/v1/wallets/recipients/{walletNumber}` | Confirms the name behind a wallet number                           |
+| POST   | `/api/v1/transactions/deposit`              | Adds simulated money to your wallet                                |
+| GET    | `/api/v1/transactions`                      | Lists your transactions                                            |
+| GET    | `/api/v1/transactions/{id}`                 | Returns one of your transactions                                   |
 
 Swagger UI documents every request, response and error.
 
@@ -219,9 +224,23 @@ Invoke-RestMethod 'http://localhost:3000/api/v1/wallets/me/balance' -Headers @{ 
 { "walletNumber": "DW004217783095", "currency": "INR", "balancePaise": "0" }
 ```
 
-Amounts are whole paise in a decimal string, so `"150000"` is ₹1,500.00. Sign out with `Invoke-RestMethod "$api/logout" -Method Post -WebSession $session`. The access token stops working immediately.
+Amounts are whole paise in a decimal string, so `"150000"` is ₹1,500.00. See [docs/wallets.md](docs/wallets.md) for provisioning, the wallet lifecycle and recipient privacy.
 
-See [docs/wallets.md](docs/wallets.md) for provisioning, the wallet lifecycle and recipient privacy.
+### Simulated deposits
+
+Deposits add pretend money. Each needs an `Idempotency-Key`, so a retry never adds the money twice:
+
+```powershell
+$headers = @{ Authorization = "Bearer $($login.accessToken)"; 'Idempotency-Key' = [guid]::NewGuid().ToString() }
+$body = @{ amountMinor = '50000' } | ConvertTo-Json
+Invoke-RestMethod 'http://localhost:3000/api/v1/transactions/deposit' -Method Post -Headers $headers -ContentType 'application/json' -Body $body
+Invoke-RestMethod 'http://localhost:3000/api/v1/transactions/deposit' -Method Post -Headers $headers -ContentType 'application/json' -Body $body
+(Invoke-RestMethod 'http://localhost:3000/api/v1/transactions?limit=10' -Headers $headers).items
+```
+
+Both deposit calls return the same transaction, and the balance rises by ₹500.00 once. See [docs/ledger.md](docs/ledger.md) for the accounting rules, limits, locking and retry behaviour.
+
+Sign out with `Invoke-RestMethod "$api/logout" -Method Post -WebSession $session`. The access token stops working immediately.
 
 ### Health and errors
 

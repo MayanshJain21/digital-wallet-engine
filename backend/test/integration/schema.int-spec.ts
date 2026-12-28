@@ -1,4 +1,8 @@
 import type { DataSource, EntityManager } from 'typeorm';
+import {
+  IdempotencyKey,
+  IdempotentOperation,
+} from '../../src/idempotency/entities/idempotency-key.entity';
 import { EntryDirection } from '../../src/ledger/entities/entry-direction';
 import {
   LedgerAccount,
@@ -11,6 +15,7 @@ import {
   TransactionStatus,
   TransactionType,
 } from '../../src/transactions/entities/transaction.entity';
+import { generateTransactionReference } from '../../src/transactions/transaction-reference';
 import { User } from '../../src/users/entities/user.entity';
 import { Wallet, WalletStatus } from '../../src/wallets/entities/wallet.entity';
 import { createTestDatabase } from '../support/test-database';
@@ -58,6 +63,7 @@ describe('database schema', () => {
 
   function depositRow(owner: Owner, amountPaise: bigint): Partial<Transaction> {
     return {
+      reference: generateTransactionReference(),
       type: TransactionType.Deposit,
       status: TransactionStatus.Posted,
       destinationWalletId: owner.wallet.id,
@@ -304,6 +310,7 @@ describe('database schema', () => {
         db.transaction(async (manager) => {
           const { id } = await manager.save(Transaction, {
             ...reversal,
+            reference: generateTransactionReference(),
             status: TransactionStatus.Posted,
             postedAt: new Date(),
           });
@@ -315,11 +322,50 @@ describe('database schema', () => {
 
       await db.getRepository(Transaction).insert({
         ...reversal,
+        reference: generateTransactionReference(),
         status: TransactionStatus.Failed,
         failureCode: 'INSUFFICIENT_FUNDS',
       });
       await postReversal();
       await expect(postReversal()).rejects.toThrow('uq_transactions_posted_reversal');
+    });
+  });
+
+  describe('transaction references', () => {
+    it('are unique, well formed and permanent', async () => {
+      const owner = await createWallet();
+      const pending = () => ({
+        ...depositRow(owner, 100n),
+        status: TransactionStatus.PendingReview,
+        postedAt: null,
+      });
+      const transactions = db.getRepository(Transaction);
+      const { id, reference } = await transactions.save(pending());
+
+      await expect(transactions.insert({ ...pending(), reference })).rejects.toThrow(
+        'uq_transactions_reference',
+      );
+      await expect(transactions.insert({ ...pending(), reference: 'TXN-1' })).rejects.toThrow(
+        'chk_transactions_reference',
+      );
+      await expect(
+        transactions.update(id, { reference: generateTransactionReference() }),
+      ).rejects.toThrow('Only the outcome');
+    });
+  });
+
+  describe('idempotency keys', () => {
+    it('cannot be committed without a result', async () => {
+      const { id: userId } = await createUser();
+
+      await expect(
+        db.getRepository(IdempotencyKey).insert({
+          userId,
+          operation: IdempotentOperation.Deposit,
+          key: 'incomplete-key',
+          requestFingerprint: 'a'.repeat(64),
+        }),
+      ).rejects.toThrow('saved without a result');
     });
   });
 
@@ -350,6 +396,20 @@ describe('database schema', () => {
       expect(
         await db.getRepository(Transaction).countBy({ destinationWalletId: owner.wallet.id }),
       ).toBe(0);
+    });
+
+    it('rejects balanced entries that touch another wallet', async () => {
+      const [owner, other] = [await createWallet(), await createWallet()];
+
+      await expect(
+        db.transaction(async (manager) => {
+          const { id } = await manager.save(Transaction, depositRow(owner, 100n));
+          await insertEntries(manager, id, [
+            [depositClearingId, Debit, 100n],
+            [other.account.id, Credit, 100n],
+          ]);
+        }),
+      ).rejects.toThrow('posted to accounts of other wallets');
     });
 
     it('rejects a posted transaction without entries', async () => {
@@ -397,6 +457,9 @@ describe('database schema', () => {
         `TRUNCATE ledger_entries`,
         `DELETE FROM transactions WHERE id = '${id}'`,
         `TRUNCATE transactions CASCADE`,
+        `UPDATE ledger_accounts SET created_at = now()`,
+        `DELETE FROM ledger_accounts WHERE system_code IS NOT NULL`,
+        `TRUNCATE ledger_accounts CASCADE`,
       ]) {
         await expect(db.query(statement)).rejects.toThrow('financial records are immutable');
       }

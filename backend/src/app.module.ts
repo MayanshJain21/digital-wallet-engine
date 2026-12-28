@@ -9,6 +9,7 @@ import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
 import { RateLimitingModule } from './rate-limiting/rate-limiting.module';
 import { RedisModule } from './redis/redis.module';
+import { TransactionsModule } from './transactions/transactions.module';
 import { WalletsModule } from './wallets/wallets.module';
 
 @Module({
@@ -27,6 +28,7 @@ import { WalletsModule } from './wallets/wallets.module';
     RateLimitingModule,
     AuthModule,
     WalletsModule,
+    TransactionsModule,
     HealthModule,
   ],
 })
