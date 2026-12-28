@@ -19,9 +19,22 @@ This document describes what is implemented. It grows as features are added.
 
 `backend/src/config/environment.ts` defines and validates all environment variables. Startup fails if a value is missing or malformed. Error messages name the variable and the rule but omit the rejected value.
 
+## Data stores
+
+PostgreSQL holds all durable data and is the only source of financial truth. [database/schema.md](database/schema.md) describes the tables, integrity rules and accounting conventions. TypeORM uses a bounded connection pool, never changes the schema by itself, and closes the pool on shutdown.
+
+Redis is for disposable data only and must never authorize spending. The API starts and keeps running without it: commands fail immediately while the client reconnects in the background.
+
+## Health
+
+- **Liveness** (`/api/v1/health/live`) reports only that the process responds, so a database outage does not trigger pointless restarts.
+- **Readiness** (`/api/v1/health/ready`) queries PostgreSQL and Redis with a two-second limit and returns 503 if either is unreachable. Causes are logged, not returned.
+
+At startup, the API retries the PostgreSQL connection up to five times and then exits.
+
 ## Logging
 
-Pino writes JSON logs, or readable output in development. Authorization headers, cookies, passwords and tokens are redacted. Health checks are excluded from request logs.
+Pino writes JSON logs, or readable output in development. Authorization headers, cookies, passwords and tokens are redacted, as are the bound values and row details in database errors. Health checks are excluded from request logs.
 
 ## Frontend
 

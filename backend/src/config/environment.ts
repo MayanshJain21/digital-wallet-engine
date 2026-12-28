@@ -6,6 +6,8 @@ import {
   IsEnum,
   IsIn,
   IsInt,
+  IsNotEmpty,
+  IsString,
   IsUrl,
   Max,
   Min,
@@ -73,6 +75,48 @@ export class EnvironmentVariables {
   @Transform(({ value }) => toBoolean(value))
   @IsBoolean()
   SWAGGER_ENABLED: boolean = false;
+
+  @IsString()
+  @IsNotEmpty()
+  DATABASE_HOST: string = 'localhost';
+
+  @Transform(({ value }) => toInteger(value))
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  DATABASE_PORT: number = 5432;
+
+  @IsString()
+  @IsNotEmpty()
+  DATABASE_NAME: string;
+
+  @IsString()
+  @IsNotEmpty()
+  DATABASE_USER: string;
+
+  @IsString()
+  @IsNotEmpty()
+  DATABASE_PASSWORD: string;
+
+  @Transform(({ value }) => toInteger(value))
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  DATABASE_POOL_MAX: number = 10;
+
+  @IsString()
+  @IsNotEmpty()
+  REDIS_HOST: string = 'localhost';
+
+  @Transform(({ value }) => toInteger(value))
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  REDIS_PORT: number = 6379;
+
+  @IsString()
+  @IsNotEmpty()
+  REDIS_PASSWORD: string;
 }
 
 /** Validates the environment at startup. Reports variable names and rules, never values. */

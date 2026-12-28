@@ -20,6 +20,8 @@ export const REDACT_OPTIONS = {
     'req.headers.authorization',
     'req.headers.cookie',
     'res.headers["set-cookie"]',
+    // TypeORM query errors carry bound values, and PostgreSQL details quote the offending row.
+    ...['parameters', 'detail'].flatMap((field) => [`err.${field}`, `err.driverError.${field}`]),
     ...SENSITIVE_FIELDS.flatMap((field) => [field, `*.${field}`, `*.*.${field}`]),
   ],
   censor: '[REDACTED]',

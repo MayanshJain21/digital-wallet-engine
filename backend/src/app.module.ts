@@ -4,7 +4,9 @@ import { LoggerModule } from 'nestjs-pino';
 import { buildLoggerOptions } from './common/logging/logger.options';
 import { AppConfigModule } from './config/config.module';
 import type { EnvironmentVariables } from './config/environment';
+import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
+import { RedisModule } from './redis/redis.module';
 
 @Module({
   imports: [
@@ -17,6 +19,8 @@ import { HealthModule } from './health/health.module';
           config.get('LOG_LEVEL', { infer: true }),
         ),
     }),
+    DatabaseModule,
+    RedisModule,
     HealthModule,
   ],
 })

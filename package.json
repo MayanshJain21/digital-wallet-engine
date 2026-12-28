@@ -21,7 +21,12 @@
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "infra:up": "docker compose up -d --wait",
+    "infra:down": "docker compose down",
+    "migration:run": "npm run migration:run --workspace backend",
+    "migration:revert": "npm run migration:revert --workspace backend",
+    "migration:show": "npm run migration:show --workspace backend"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

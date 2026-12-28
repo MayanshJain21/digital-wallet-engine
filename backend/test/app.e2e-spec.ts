@@ -3,7 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { IsString } from 'class-validator';
+import { Redis } from 'ioredis';
 import request from 'supertest';
+import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import type { EnvironmentVariables } from '../src/config/environment';
@@ -60,6 +62,16 @@ describe('HTTP application', () => {
       timestamp: expect.any(String) as string,
     });
     expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it('reports readiness of PostgreSQL and Redis', async () => {
+    const response = await request(app.getHttpServer()).get('/api/v1/health/ready').expect(200);
+
+    expect(response.body).toEqual({
+      status: 'ok',
+      checks: { postgres: 'up', redis: 'up' },
+      timestamp: expect.any(String) as string,
+    });
   });
 
   it('sets security headers and hides the framework', async () => {
@@ -134,6 +146,50 @@ describe('HTTP application', () => {
     const response = await request(app.getHttpServer()).get('/api/docs-json').expect(200);
 
     expect((response.body as { paths: object }).paths).toHaveProperty(['/api/v1/health/live']);
+  });
+});
+
+describe('readiness with a failed dependency', () => {
+  let app: NestExpressApplication;
+
+  beforeEach(async () => {
+    app = await createApp(false);
+  });
+
+  afterEach(() => app.close());
+
+  it('reports Redis as down', async () => {
+    app.get(Redis).disconnect();
+
+    const response = await request(app.getHttpServer()).get('/api/v1/health/ready').expect(503);
+    expect(response.body).toMatchObject({
+      status: 'unavailable',
+      checks: { postgres: 'up', redis: 'down' },
+    });
+  });
+
+  it('reports PostgreSQL as down while liveness stays healthy', async () => {
+    await app.get(DataSource).destroy();
+
+    const response = await request(app.getHttpServer()).get('/api/v1/health/ready').expect(503);
+    expect(response.body).toMatchObject({
+      status: 'unavailable',
+      checks: { postgres: 'down', redis: 'up' },
+    });
+    await request(app.getHttpServer()).get('/api/v1/health/live').expect(200);
+  });
+});
+
+describe('shutdown', () => {
+  it('closes the PostgreSQL pool and the Redis connection', async () => {
+    const app = await createApp(false);
+    const [dataSource, redis] = [app.get(DataSource), app.get(Redis)];
+    await request(app.getHttpServer()).get('/api/v1/health/ready').expect(200);
+
+    await app.close();
+
+    expect(dataSource.isInitialized).toBe(false);
+    expect(redis.status).toBe('end');
   });
 });
 

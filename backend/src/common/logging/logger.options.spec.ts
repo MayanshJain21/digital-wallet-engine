@@ -20,6 +20,11 @@ describe('log redaction', () => {
         body: { refreshToken: 'leak-5' },
       },
       res: { headers: { 'set-cookie': ['refresh=leak-6'] } },
+      err: {
+        parameters: ['leak-7'],
+        detail: 'Key (email)=(leak-8) already exists.',
+        driverError: { detail: 'Key (email)=(leak-9) already exists.' },
+      },
     });
 
     expect(output).not.toContain('leak-');

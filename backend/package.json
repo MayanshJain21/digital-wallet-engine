@@ -8,8 +8,12 @@
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "test:unit": "jest --testPathPatterns=src",
-    "test:e2e": "jest --testPathPatterns=test"
+    "test:unit": "jest --selectProjects unit",
+    "test:integration": "jest --selectProjects integration",
+    "migration:run": "tsc -p tsconfig.build.json && typeorm migration:run -d dist/database/data-source.js",
+    "migration:revert": "tsc -p tsconfig.build.json && typeorm migration:revert -d dist/database/data-source.js",
+    "migration:show": "tsc -p tsconfig.build.json && typeorm migration:show -d dist/database/data-source.js",
+    "migration:generate": "tsc -p tsconfig.build.json && typeorm migration:generate -d dist/database/data-source.js"
   },
   "dependencies": {
     "@nestjs/common": "11.2.15",
@@ -17,25 +21,32 @@
     "@nestjs/core": "11.2.15",
     "@nestjs/platform-express": "11.2.15",
     "@nestjs/swagger": "11.4.8",
+    "@nestjs/typeorm": "11.0.3",
     "class-transformer": "0.5.1",
     "class-validator": "0.15.1",
     "helmet": "^8.0.0",
+    "ioredis": "5.11.1",
     "nestjs-pino": "5.3.2",
+    "pg": "8.23.1",
     "pino": "10.4.0",
     "pino-http": "11.0.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.0"
+    "rxjs": "^7.8.0",
+    "typeorm": "0.3.31"
   },
   "devDependencies": {
     "@nestjs/cli": "11.0.24",
     "@nestjs/testing": "11.2.15",
+    "@testcontainers/postgresql": "12.2.4",
     "@types/express": "5.0.6",
     "@types/jest": "30.0.0",
     "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",
     "jest": "30.5.2",
     "pino-pretty": "13.2.0",
     "supertest": "7.3.2",
+    "testcontainers": "12.2.4",
     "ts-jest": "29.4.16"
   }
 }
