@@ -10,8 +10,9 @@ This document describes what is implemented. It grows as features are added.
 
 1. The logger assigns a request ID. It reuses an incoming `X-Request-Id` made of 8 to 64 letters, digits, `-` or `_`, and otherwise generates a UUID. The ID is returned in the response header, in error bodies and in logs.
 2. Helmet sets security headers, and CORS allows only the configured origins.
-3. A global validation pipe checks input DTOs and rejects unknown properties.
-4. A global exception filter converts every failure to one response format. Unexpected errors are logged in full, but clients receive only a generic message.
+3. Global guards require a valid access token, except on public routes, and then check roles. See [authentication.md](authentication.md).
+4. A global validation pipe checks input DTOs and rejects unknown properties.
+5. A global exception filter converts every failure to one response format. Unexpected errors are logged in full, but clients receive only a generic message.
 
 `backend/src/app.setup.ts` holds this configuration and is shared by the server and the end-to-end tests.
 

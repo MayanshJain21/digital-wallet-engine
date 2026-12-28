@@ -9,6 +9,8 @@ erDiagram
     users ||--o{ user_roles : has
     roles ||--o{ user_roles : "granted through"
     users ||--o| wallets : owns
+    users ||--o{ auth_sessions : "signs in with"
+    auth_sessions ||--o{ refresh_tokens : issues
     users ||--o{ transactions : initiates
     wallets ||--o| ledger_accounts : "recorded in"
     wallets |o--o{ transactions : "source of"
@@ -34,6 +36,21 @@ erDiagram
     user_roles {
         uuid user_id PK, FK
         uuid role_id PK, FK
+        timestamptz created_at
+    }
+    auth_sessions {
+        uuid id PK
+        uuid user_id FK
+        timestamptz expires_at
+        timestamptz revoked_at
+        varchar revocation_reason
+        timestamptz created_at
+    }
+    refresh_tokens {
+        uuid id PK
+        uuid session_id FK
+        varchar token_hash UK
+        timestamptz used_at
         timestamptz created_at
     }
     wallets {
@@ -89,6 +106,8 @@ erDiagram
 | `users`           | People who can sign in. Emails are stored trimmed and in lower case.                                        |
 | `roles`           | Reference data: `USER` and `ADMIN`, created by the migration.                                               |
 | `user_roles`      | Roles granted to each user.                                                                                 |
+| `auth_sessions`   | One sign-in on one device, with its expiry and revocation.                                                  |
+| `refresh_tokens`  | Hashes of issued refresh tokens. Used ones are kept to detect reuse.                                        |
 | `wallets`         | One INR wallet per user, with its current balance and status (`ACTIVE`, `FROZEN`, `CLOSED`).                |
 | `ledger_accounts` | One `CUSTOMER` account per wallet, plus the `SYSTEM` accounts `DEPOSIT_CLEARING` and `WITHDRAWAL_CLEARING`. |
 | `transactions`    | Every financial request and its outcome, including those that did not move money.                           |
@@ -170,6 +189,8 @@ Primary keys and unique constraints create their own indexes. The others are:
 | `idx_transactions_pending_review`         | The review queue. Partial, so it stays small.          |
 | `idx_ledger_entries_account_entry_number` | Statements and balance calculation for one account     |
 | `idx_user_roles_role_id`                  | Finding the users who hold a role                      |
+| `idx_auth_sessions_user_id`               | Finding a user's sessions                              |
+| `idx_refresh_tokens_session_id`           | Finding a session's tokens                             |
 
 Entries of one transaction are found through `uq_ledger_entries_transaction_account`, which also limits each account to one entry per transaction.
 

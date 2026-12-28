@@ -11,6 +11,7 @@ import {
   IsUrl,
   Max,
   Min,
+  MinLength,
   validateSync,
 } from 'class-validator';
 
@@ -117,6 +118,52 @@ export class EnvironmentVariables {
   @IsString()
   @IsNotEmpty()
   REDIS_PASSWORD: string;
+
+  /** Signs access tokens. Has no default, so that nobody runs with a publicly known secret. */
+  @IsString()
+  @MinLength(32)
+  JWT_ACCESS_SECRET: string;
+
+  @Transform(({ value }) => toInteger(value))
+  @IsInt()
+  @Min(60)
+  @Max(3600)
+  JWT_ACCESS_TTL_SECONDS: number = 900;
+
+  @IsString()
+  @IsNotEmpty()
+  JWT_ISSUER: string = 'digital-wallet-api';
+
+  @IsString()
+  @IsNotEmpty()
+  JWT_AUDIENCE: string = 'digital-wallet-web';
+
+  @Transform(({ value }) => toInteger(value))
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  REFRESH_TOKEN_TTL_DAYS: number = 7;
+
+  @Transform(({ value }) => toBoolean(value))
+  @IsBoolean()
+  COOKIE_SECURE: boolean = true;
+
+  @Transform(({ value }) => toInteger(value))
+  @IsInt()
+  @Min(1)
+  AUTH_RATE_LIMIT_PER_CLIENT: number = 10;
+
+  @Transform(({ value }) => toInteger(value))
+  @IsInt()
+  @Min(1)
+  AUTH_RATE_LIMIT_PER_ACCOUNT: number = 20;
+
+  /** Number of reverse proxies in front of the API. Client addresses are wrong if this is wrong. */
+  @Transform(({ value }) => toInteger(value))
+  @IsInt()
+  @Min(0)
+  @Max(5)
+  TRUST_PROXY_HOPS: number = 0;
 }
 
 /** Validates the environment at startup. Reports variable names and rules, never values. */
@@ -124,12 +171,15 @@ export function validateEnvironment(raw: Record<string, unknown>): EnvironmentVa
   const environment = plainToInstance(EnvironmentVariables, raw, { exposeDefaultValues: true });
   const errors = validateSync(environment);
 
-  if (errors.length > 0) {
-    const problems = errors
-      .flatMap((error) => Object.values(error.constraints ?? {}))
-      .map((problem) => `  - ${problem}`)
-      .join('\n');
-    throw new Error(`Invalid environment configuration:\n${problems}`);
+  const problems = errors.flatMap((error) => Object.values(error.constraints ?? {}));
+
+  if (environment.NODE_ENV === NodeEnvironment.Production && environment.COOKIE_SECURE === false) {
+    problems.push('COOKIE_SECURE must be true in production');
+  }
+
+  if (problems.length > 0) {
+    const list = problems.map((problem) => `  - ${problem}`).join('\n');
+    throw new Error(`Invalid environment configuration:\n${list}`);
   }
 
   return environment;

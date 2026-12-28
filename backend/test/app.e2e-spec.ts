@@ -1,14 +1,11 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { Test } from '@nestjs/testing';
 import { IsString } from 'class-validator';
 import { Redis } from 'ioredis';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { AppModule } from '../src/app.module';
-import { configureApp } from '../src/app.setup';
-import type { EnvironmentVariables } from '../src/config/environment';
+import { Public } from '../src/auth/decorators/public.decorator';
+import { createTestApp } from './support/create-test-app';
 
 const ALLOWED_ORIGIN = 'http://localhost:5173';
 
@@ -18,6 +15,7 @@ class EchoDto {
 }
 
 /** Test-only routes that trigger failures the real API does not expose. */
+@Public()
 @Controller('test-only')
 class FailureController {
   @Get('crash')
@@ -31,18 +29,8 @@ class FailureController {
   }
 }
 
-async function createApp(swaggerEnabled: boolean): Promise<NestExpressApplication> {
-  const moduleRef = await Test.createTestingModule({
-    imports: [AppModule],
-    controllers: [FailureController],
-  }).compile();
-  const app = moduleRef.createNestApplication<NestExpressApplication>({ bufferLogs: true });
-  app
-    .get<ConfigService<EnvironmentVariables, true>>(ConfigService)
-    .set('SWAGGER_ENABLED', swaggerEnabled);
-  configureApp(app);
-  return app.init();
-}
+const createApp = (swaggerEnabled: boolean) =>
+  createTestApp({ controllers: [FailureController], config: { SWAGGER_ENABLED: swaggerEnabled } });
 
 describe('HTTP application', () => {
   let app: NestExpressApplication;

@@ -6,7 +6,7 @@ A simulated INR wallet platform designed around a double-entry ledger, with an e
 
 ## Status
 
-The foundation and database schema are in place. Financial features are not implemented yet.
+The foundation, database schema and authentication API are in place. Financial features are not implemented yet.
 
 | Area                                                             | Status    |
 | ---------------------------------------------------------------- | --------- |
@@ -14,29 +14,32 @@ The foundation and database schema are in place. Financial features are not impl
 | Web app foundation: landing page with live API status            | Available |
 | PostgreSQL schema with migrations and ledger integrity rules     | Available |
 | Redis connection and health checks                               | Available |
-| Authentication and wallets                                       | Planned   |
+| Authentication and role-based access (API only)                  | Available |
+| Wallet management                                                | Planned   |
 | Deposits, transfers, withdrawals and reversals                   | Planned   |
 | Fraud rules, notifications and dashboards                        | Planned   |
 
 ## Technology
 
-| Layer    | Tools                                                                     |
-| -------- | ------------------------------------------------------------------------- |
-| Backend  | Node.js 24, NestJS 11, TypeScript 6, TypeORM, Pino, Swagger               |
-| Data     | PostgreSQL 18, Redis 8, Docker Compose                                    |
-| Frontend | React 19, Vite 8, Tailwind CSS 4, shadcn/ui conventions                   |
-| Quality  | Jest, Supertest, Testcontainers, Vitest, ESLint, Prettier, GitHub Actions |
+| Layer    | Tools                                                                         |
+| -------- | ----------------------------------------------------------------------------- |
+| Backend  | Node.js 24, NestJS 11, TypeScript 6, TypeORM, Passport, Argon2, Pino, Swagger |
+| Data     | PostgreSQL 18, Redis 8, Docker Compose                                        |
+| Frontend | React 19, Vite 8, Tailwind CSS 4, shadcn/ui conventions                       |
+| Quality  | Jest, Supertest, Testcontainers, Vitest, ESLint, Prettier, GitHub Actions     |
 
 ## Repository structure
 
 ```
 backend/              NestJS API
+  src/auth/           Sign-in, sessions, guards and rate limiting
+  src/cli/            Command-line tools
   src/common/         Errors, logging, validation and money handling
   src/config/         Environment loading and validation
   src/database/       Connection settings and migrations
   src/health/         Health endpoints
   src/redis/          Shared Redis connection
-  src/users/          User and role entities
+  src/users/          Users and roles
   src/wallets/        Wallet entity
   src/transactions/   Transaction entity
   src/ledger/         Ledger account and entry entities
@@ -61,7 +64,14 @@ Requirements: Node.js 24.11 or later, npm 11 or later, and Docker Desktop (runni
    Copy-Item .env.example .env
    ```
 
-2. Set your own `DATABASE_PASSWORD` and `REDIS_PASSWORD` in `.env`. PostgreSQL stores its password when the volume is first created, so choose it before the next step.
+2. Edit `.env`:
+
+   - Set your own `DATABASE_PASSWORD` and `REDIS_PASSWORD`. PostgreSQL stores its password when the volume is first created, so choose it before the next step.
+   - Set `JWT_ACCESS_SECRET`. The API does not start without it. Generate one with:
+
+     ```powershell
+     node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+     ```
 
 3. Start PostgreSQL and Redis, create the schema, and run the apps:
 
@@ -76,6 +86,20 @@ Requirements: Node.js 24.11 or later, npm 11 or later, and Docker Desktop (runni
 | http://localhost:5173                     | Web app    |
 | http://localhost:3000/api/v1/health/ready | API health |
 | http://localhost:3000/api/docs            | Swagger UI |
+
+### Create an administrator
+
+Public registration only creates regular users. Administrators are created from the command line, after the migrations have run:
+
+```powershell
+$env:ADMIN_EMAIL = 'admin@example.com'
+$env:ADMIN_FULL_NAME = 'Platform Admin'
+$env:ADMIN_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host 'Admin password' -AsSecureString)).Password
+npm run admin:create
+Remove-Item Env:ADMIN_PASSWORD
+```
+
+The prompt keeps the password out of your command history; do not store it in `.env`. Passwords need 12 to 128 characters. Running the command again changes nothing, and it refuses to promote an existing regular account.
 
 ## Infrastructure
 
@@ -103,31 +127,72 @@ Migrations never run automatically when the API starts.
 
 The API validates its environment at startup and exits with a list of problems if anything is invalid.
 
-| Variable            | Required | Default       | Description                                     |
-| ------------------- | -------- | ------------- | ----------------------------------------------- |
-| `NODE_ENV`          | No       | `development` | `development`, `test` or `production`           |
-| `PORT`              | No       | `3000`        | API port                                        |
-| `LOG_LEVEL`         | No       | `info`        | Pino log level                                  |
-| `CORS_ORIGINS`      | Yes      |               | Comma-separated origins allowed to call the API |
-| `SWAGGER_ENABLED`   | No       | `false`       | Serves Swagger UI when `true`                   |
-| `DATABASE_HOST`     | No       | `localhost`   | PostgreSQL host                                 |
-| `DATABASE_PORT`     | No       | `5432`        | PostgreSQL port                                 |
-| `DATABASE_NAME`     | Yes      |               | Database name                                   |
-| `DATABASE_USER`     | Yes      |               | Database user                                   |
-| `DATABASE_PASSWORD` | Yes      |               | Database password                               |
-| `DATABASE_POOL_MAX` | No       | `10`          | Maximum connections per API process             |
-| `REDIS_HOST`        | No       | `localhost`   | Redis host                                      |
-| `REDIS_PORT`        | No       | `6379`        | Redis port                                      |
-| `REDIS_PASSWORD`    | Yes      |               | Redis password                                  |
+| Variable                      | Required | Default              | Description                                                                  |
+| ----------------------------- | -------- | -------------------- | ---------------------------------------------------------------------------- |
+| `NODE_ENV`                    | No       | `development`        | `development`, `test` or `production`                                        |
+| `PORT`                        | No       | `3000`               | API port                                                                     |
+| `LOG_LEVEL`                   | No       | `info`               | Pino log level                                                               |
+| `CORS_ORIGINS`                | Yes      |                      | Comma-separated origins allowed to call the API                              |
+| `SWAGGER_ENABLED`             | No       | `false`              | Serves Swagger UI when `true`                                                |
+| `DATABASE_HOST`               | No       | `localhost`          | PostgreSQL host                                                              |
+| `DATABASE_PORT`               | No       | `5432`               | PostgreSQL port                                                              |
+| `DATABASE_NAME`               | Yes      |                      | Database name                                                                |
+| `DATABASE_USER`               | Yes      |                      | Database user                                                                |
+| `DATABASE_PASSWORD`           | Yes      |                      | Database password                                                            |
+| `DATABASE_POOL_MAX`           | No       | `10`                 | Maximum connections per API process                                          |
+| `REDIS_HOST`                  | No       | `localhost`          | Redis host                                                                   |
+| `REDIS_PORT`                  | No       | `6379`               | Redis port                                                                   |
+| `REDIS_PASSWORD`              | Yes      |                      | Redis password                                                               |
+| `JWT_ACCESS_SECRET`           | Yes      |                      | Signs access tokens. At least 32 characters.                                 |
+| `JWT_ACCESS_TTL_SECONDS`      | No       | `900`                | Access token lifetime, 60 to 3600                                            |
+| `JWT_ISSUER`                  | No       | `digital-wallet-api` | Expected token issuer                                                        |
+| `JWT_AUDIENCE`                | No       | `digital-wallet-web` | Expected token audience                                                      |
+| `REFRESH_TOKEN_TTL_DAYS`      | No       | `7`                  | Session lifetime, 1 to 30 days                                               |
+| `COOKIE_SECURE`               | No       | `true`               | Sends the refresh cookie over HTTPS only. Cannot be `false` in production.   |
+| `AUTH_RATE_LIMIT_PER_CLIENT`  | No       | `10`                 | Attempts per client address per minute, for each of sign-in and registration |
+| `AUTH_RATE_LIMIT_PER_ACCOUNT` | No       | `20`                 | Sign-in attempts per account per 15 minutes                                  |
+| `TRUST_PROXY_HOPS`            | No       | `0`                  | Number of reverse proxies in front of the API                                |
 
 The development web server forwards `/api` to port 3000. If you change `PORT`, update the proxy in `frontend/vite.config.ts`.
 
 ## API
 
-| Method | Path                   | Description                                                        |
-| ------ | ---------------------- | ------------------------------------------------------------------ |
-| GET    | `/api/v1/health/live`  | Reports that the process is running                                |
-| GET    | `/api/v1/health/ready` | Returns 200 when PostgreSQL and Redis are reachable, otherwise 503 |
+| Method | Path                    | Description                                                        |
+| ------ | ----------------------- | ------------------------------------------------------------------ |
+| GET    | `/api/v1/health/live`   | Reports that the process is running                                |
+| GET    | `/api/v1/health/ready`  | Returns 200 when PostgreSQL and Redis are reachable, otherwise 503 |
+| POST   | `/api/v1/auth/register` | Creates a user                                                     |
+| POST   | `/api/v1/auth/login`    | Signs in                                                           |
+| POST   | `/api/v1/auth/refresh`  | Exchanges the refresh cookie for new tokens                        |
+| POST   | `/api/v1/auth/logout`   | Ends the session                                                   |
+| GET    | `/api/v1/auth/me`       | Returns the signed-in user. Needs an access token.                 |
+
+Swagger UI documents every request, response and error.
+
+### Authentication
+
+Signing in returns a 15-minute access token in the response body and sets a refresh token as an HttpOnly cookie. Send the access token as `Authorization: Bearer <token>` and keep it in memory only. When it expires, call `/auth/refresh`.
+
+```powershell
+$api = 'http://localhost:3000/api/v1/auth'
+$account = @{ email = 'asha@example.com'; password = 'correct horse battery'; fullName = 'Asha Verma' }
+Invoke-RestMethod "$api/register" -Method Post -ContentType 'application/json' -Body ($account | ConvertTo-Json)
+
+$credentials = @{ email = $account.email; password = $account.password }
+$login = Invoke-RestMethod "$api/login" -Method Post -ContentType 'application/json' -Body ($credentials | ConvertTo-Json) -SessionVariable session
+Invoke-RestMethod "$api/me" -Headers @{ Authorization = "Bearer $($login.accessToken)" }
+
+$login = Invoke-RestMethod "$api/refresh" -Method Post -WebSession $session
+Invoke-RestMethod "$api/logout" -Method Post -WebSession $session
+```
+
+- Each refresh token works once. Reusing an old one ends the session, because it may have been stolen.
+- A session ends 7 days after sign-in. Refreshing does not extend it.
+- If two requests refresh at the same moment, one succeeds and the other receives `409 REFRESH_TOKEN_ALREADY_USED`.
+
+See [docs/authentication.md](docs/authentication.md) for the security design.
+
+### Health and errors
 
 A readiness response names each dependency without exposing connection details:
 
@@ -165,6 +230,7 @@ Validation errors also include a `details` array listing each invalid field.
 | `npm run test:integration --workspace backend` | Run backend integration tests (needs Docker) |
 | `npm run lint`                                 | Run ESLint                                   |
 | `npm run typecheck`                            | Check types                                  |
+| `npm run admin:create`                         | Create an administrator                      |
 | `npm run format`                               | Format all files                             |
 
 Integration tests start their own disposable PostgreSQL and Redis containers and never touch the development database.

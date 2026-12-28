@@ -26,7 +26,8 @@
     "infra:down": "docker compose down",
     "migration:run": "npm run migration:run --workspace backend",
     "migration:revert": "npm run migration:revert --workspace backend",
-    "migration:show": "npm run migration:show --workspace backend"
+    "migration:show": "npm run migration:show --workspace backend",
+    "admin:create": "npm run admin:create --workspace backend"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

@@ -1,8 +1,11 @@
+import 'reflect-metadata';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { GenericContainer, type StartedTestContainer, Wait } from 'testcontainers';
+import { DataSource } from 'typeorm';
+import { buildDatabaseOptions } from '../../src/database/database.options';
 
 declare global {
   var testContainers: StartedTestContainer[] | undefined;
@@ -40,4 +43,18 @@ export default async function startContainers(): Promise<void> {
     REDIS_PORT: String(redis.getMappedPort(6379)),
     REDIS_PASSWORD: password,
   });
+
+  // API tests share this database. Schema tests create their own.
+  const dataSource = await new DataSource(
+    buildDatabaseOptions({
+      DATABASE_HOST: postgres.getHost(),
+      DATABASE_PORT: postgres.getPort(),
+      DATABASE_NAME: postgres.getDatabase(),
+      DATABASE_USER: postgres.getUsername(),
+      DATABASE_PASSWORD: password,
+      DATABASE_POOL_MAX: 1,
+    }),
+  ).initialize();
+  await dataSource.runMigrations();
+  await dataSource.destroy();
 }

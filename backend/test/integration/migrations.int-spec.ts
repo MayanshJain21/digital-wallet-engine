@@ -2,8 +2,10 @@ import type { DataSource } from 'typeorm';
 import { createTestDatabase } from '../support/test-database';
 
 const TABLES = [
+  'auth_sessions',
   'ledger_accounts',
   'ledger_entries',
+  'refresh_tokens',
   'roles',
   'transactions',
   'user_roles',

@@ -1,4 +1,6 @@
 import type { DataSourceOptions } from 'typeorm';
+import { AuthSession } from '../auth/entities/auth-session.entity';
+import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import type { EnvironmentVariables } from '../config/environment';
 import { LedgerAccount } from '../ledger/entities/ledger-account.entity';
 import { LedgerEntry } from '../ledger/entities/ledger-entry.entity';
@@ -9,6 +11,7 @@ import { User } from '../users/entities/user.entity';
 import { Wallet } from '../wallets/entities/wallet.entity';
 import { CreateIdentitySchema1798400000000 } from './migrations/1798400000000-CreateIdentitySchema';
 import { CreateLedgerSchema1798400001000 } from './migrations/1798400001000-CreateLedgerSchema';
+import { CreateAuthSchema1798500000000 } from './migrations/1798500000000-CreateAuthSchema';
 
 type DatabaseEnvironment = Pick<
   EnvironmentVariables,
@@ -33,8 +36,22 @@ export function buildDatabaseOptions(environment: DatabaseEnvironment): DataSour
     poolSize: environment.DATABASE_POOL_MAX,
     connectTimeoutMS: 5_000,
     extra: { idleTimeoutMillis: 30_000 },
-    entities: [User, Role, UserRole, Wallet, LedgerAccount, Transaction, LedgerEntry],
-    migrations: [CreateIdentitySchema1798400000000, CreateLedgerSchema1798400001000],
+    entities: [
+      User,
+      Role,
+      UserRole,
+      Wallet,
+      LedgerAccount,
+      Transaction,
+      LedgerEntry,
+      AuthSession,
+      RefreshToken,
+    ],
+    migrations: [
+      CreateIdentitySchema1798400000000,
+      CreateLedgerSchema1798400001000,
+      CreateAuthSchema1798500000000,
+    ],
     // The schema changes only through migrations, which are run as an explicit step.
     synchronize: false,
     migrationsRun: false,

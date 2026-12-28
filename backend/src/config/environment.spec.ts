@@ -7,6 +7,7 @@ const REQUIRED = {
   DATABASE_USER: 'wallet',
   DATABASE_PASSWORD: 'database-password',
   REDIS_PASSWORD: 'redis-password',
+  JWT_ACCESS_SECRET: 'x'.repeat(32),
 };
 
 describe('validateEnvironment', () => {
@@ -22,6 +23,9 @@ describe('validateEnvironment', () => {
       DATABASE_POOL_MAX: 10,
       REDIS_HOST: 'localhost',
       REDIS_PORT: 6379,
+      JWT_ACCESS_TTL_SECONDS: 900,
+      REFRESH_TOKEN_TTL_DAYS: 7,
+      COOKIE_SECURE: true,
     });
   });
 
@@ -57,6 +61,10 @@ describe('validateEnvironment', () => {
     ['DATABASE_POOL_MAX', { DATABASE_POOL_MAX: '0' }],
     ['REDIS_PORT', { REDIS_PORT: '0' }],
     ['REDIS_PASSWORD', { REDIS_PASSWORD: undefined }],
+    ['JWT_ACCESS_SECRET', { JWT_ACCESS_SECRET: undefined }],
+    ['JWT_ACCESS_SECRET', { JWT_ACCESS_SECRET: 'x'.repeat(31) }],
+    ['JWT_ACCESS_TTL_SECONDS', { JWT_ACCESS_TTL_SECONDS: '86400' }],
+    ['COOKIE_SECURE', { NODE_ENV: 'production', COOKIE_SECURE: 'false' }],
     ['CORS_ORIGINS', { CORS_ORIGINS: undefined }],
     ['CORS_ORIGINS', { CORS_ORIGINS: '*' }],
     ['CORS_ORIGINS', { CORS_ORIGINS: ' , ' }],

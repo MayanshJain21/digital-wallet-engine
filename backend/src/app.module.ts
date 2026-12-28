@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
+import { AuthModule } from './auth/auth.module';
 import { buildLoggerOptions } from './common/logging/logger.options';
 import { AppConfigModule } from './config/config.module';
 import type { EnvironmentVariables } from './config/environment';
@@ -21,6 +22,7 @@ import { RedisModule } from './redis/redis.module';
     }),
     DatabaseModule,
     RedisModule,
+    AuthModule,
     HealthModule,
   ],
 })
