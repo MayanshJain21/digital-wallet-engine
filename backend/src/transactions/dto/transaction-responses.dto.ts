@@ -1,6 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { CURRENCY, type Currency } from '../../common/currency';
 import { EntryDirection } from '../../ledger/entities/entry-direction';
+import { RecipientResponse } from '../../wallets/dto/wallet-responses.dto';
+import type { WalletHolder } from '../../wallets/wallets.service';
 import {
   type Transaction,
   TransactionStatus,
@@ -42,6 +44,13 @@ export class TransactionResponse {
   @ApiProperty({ type: String, nullable: true, example: 'Simulated deposit' })
   description: string | null;
 
+  @ApiProperty({
+    type: RecipientResponse,
+    nullable: true,
+    description: 'The other customer in a transfer. Null for deposits and withdrawals.',
+  })
+  counterparty: RecipientResponse | null;
+
   @ApiProperty({ enum: [true], description: 'Always true: no real money is ever moved.' })
   simulated: true;
 
@@ -51,7 +60,12 @@ export class TransactionResponse {
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   postedAt: string | null;
 
-  static from(transaction: Transaction, walletId: string): TransactionResponse {
+  /** Describes a transaction from the point of view of the owner of `walletId`. */
+  static from(
+    transaction: Transaction,
+    walletId: string,
+    counterparty: WalletHolder | null,
+  ): TransactionResponse {
     return {
       id: transaction.id,
       reference: transaction.reference,
@@ -62,6 +76,7 @@ export class TransactionResponse {
       amountMinor: transaction.amountPaise.toString(),
       currency: transaction.currency,
       description: transaction.description,
+      counterparty: counterparty && RecipientResponse.from(counterparty),
       simulated: true,
       createdAt: transaction.createdAt.toISOString(),
       postedAt: transaction.postedAt?.toISOString() ?? null,
@@ -69,12 +84,12 @@ export class TransactionResponse {
   }
 }
 
-export class DepositResponse extends TransactionResponse {
+export class PostedTransactionResponse extends TransactionResponse {
   @ApiProperty({
     type: String,
     example: '150000',
     description:
-      'Wallet balance right after this deposit, in paise. A replay returns the same value.',
+      'Your balance right after this transaction, in paise. A replay returns the same value.',
   })
   resultingBalanceMinor: string;
 }

@@ -1,11 +1,24 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource, type EntityManager, Not } from 'typeorm';
+import { DataSource, type EntityManager, In, Not } from 'typeorm';
 import { LedgerAccountsService } from '../ledger/ledger-accounts.service';
 import { RoleName } from '../users/entities/role.entity';
 import { UserStatus } from '../users/entities/user.entity';
 import { Wallet, WalletStatus } from './entities/wallet.entity';
 import { WalletNumberGenerator } from './wallet-number.generator';
 import { RecipientNotFoundException, WalletNotFoundException } from './wallet.exceptions';
+
+/** What one customer may learn about another. The name is abbreviated before it is returned. */
+export interface WalletHolder {
+  walletId: string;
+  walletNumber: string;
+  fullName: string;
+}
+
+const HOLDER_COLUMNS = {
+  id: true,
+  walletNumber: true,
+  user: { id: true, fullName: true },
+} as const;
 
 const NUMBER_ATTEMPTS = 5;
 const BACKFILL_BATCH_SIZE = 500;
@@ -76,10 +89,13 @@ export class WalletsService {
     return wallet;
   }
 
-  /** Loads only the columns that the recipient response needs. */
-  async findRecipient(walletNumber: string): Promise<{ walletNumber: string; fullName: string }> {
-    const wallet = await this.dataSource.getRepository(Wallet).findOne({
-      select: { id: true, walletNumber: true, user: { id: true, fullName: true } },
+  /** Finds a wallet that can be named as a recipient. Closed wallets and inactive owners cannot. */
+  async findRecipient(
+    walletNumber: string,
+    manager = this.dataSource.manager,
+  ): Promise<WalletHolder> {
+    const wallet = await manager.findOne(Wallet, {
+      select: HOLDER_COLUMNS,
       where: {
         walletNumber,
         status: Not(WalletStatus.Closed),
@@ -88,6 +104,23 @@ export class WalletsService {
       relations: { user: true },
     });
     if (!wallet?.user) throw new RecipientNotFoundException();
-    return { walletNumber: wallet.walletNumber, fullName: wallet.user.fullName };
+    return toHolder(wallet, wallet.user.fullName);
   }
+
+  /** Names the other side of past transactions, whatever the current status of their wallets. */
+  async findHolders(walletIds: string[]): Promise<ReadonlyMap<string, WalletHolder>> {
+    if (walletIds.length === 0) return new Map();
+    const wallets = await this.dataSource.getRepository(Wallet).find({
+      select: HOLDER_COLUMNS,
+      where: { id: In(walletIds) },
+      relations: { user: true },
+    });
+    return new Map(
+      wallets.map((wallet) => [wallet.id, toHolder(wallet, wallet.user?.fullName ?? '')]),
+    );
+  }
+}
+
+function toHolder(wallet: Wallet, fullName: string): WalletHolder {
+  return { walletId: wallet.id, walletNumber: wallet.walletNumber, fullName };
 }

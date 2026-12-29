@@ -91,7 +91,7 @@ export class RecipientResponse {
 
   @ApiProperty({
     example: 'Asha V.',
-    description: 'First name and last initial, to confirm the recipient before paying',
+    description: 'First name and last initial',
   })
   displayName: string;
 

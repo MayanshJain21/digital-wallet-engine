@@ -13,6 +13,8 @@ import { User } from '../../users/entities/user.entity';
 
 export enum IdempotentOperation {
   Deposit = 'DEPOSIT',
+  Transfer = 'TRANSFER',
+  Withdrawal = 'WITHDRAWAL',
 }
 
 /** Committed only together with the result it stands for, which a deferred trigger enforces. */

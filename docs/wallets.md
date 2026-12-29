@@ -1,6 +1,6 @@
 # Wallets
 
-Each customer has one INR wallet. A wallet starts empty and is filled with [simulated deposits](ledger.md).
+Each customer has one INR wallet. A wallet starts empty and is filled with [simulated deposits and transfers](ledger.md).
 
 ## Structure
 
@@ -55,11 +55,11 @@ stateDiagram-v2
     CLOSED --> [*]
 ```
 
-| Status   | Meaning                                                      |
-| -------- | ------------------------------------------------------------ |
-| `ACTIVE` | Fully usable                                                 |
-| `FROZEN` | Restricted by the platform. It can be viewed but not funded. |
-| `CLOSED` | Permanently ended. It has a zero balance and cannot reopen.  |
+| Status   | Meaning                                                                        |
+| -------- | ------------------------------------------------------------------------------ |
+| `ACTIVE` | Fully usable                                                                   |
+| `FROZEN` | Restricted by the platform. It can be viewed, but no money can enter or leave. |
+| `CLOSED` | Permanently ended. It has a zero balance and cannot reopen.                    |
 
 A frozen wallet must be unfrozen before it can be closed, so closing cannot bypass a restriction. The database enforces these rules and also refuses to change a wallet's owner, number or currency. No endpoint changes the status yet.
 

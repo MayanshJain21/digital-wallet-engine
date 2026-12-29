@@ -1,19 +1,41 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { Brackets, DataSource, type SelectQueryBuilder } from 'typeorm';
+import { Brackets, DataSource, type EntityManager, type SelectQueryBuilder } from 'typeorm';
 import { CURRENCY } from '../common/currency';
 import { IdempotentOperation } from '../idempotency/entities/idempotency-key.entity';
 import { IdempotencyService, type IdempotentResult } from '../idempotency/idempotency.service';
+import { EntryDirection } from '../ledger/entities/entry-direction';
 import { SystemAccountCode } from '../ledger/entities/ledger-account.entity';
-import { WalletsService } from '../wallets/wallets.service';
+import type { Wallet } from '../wallets/entities/wallet.entity';
+import { type WalletHolder, WalletsService } from '../wallets/wallets.service';
 import type { ListTransactionsQuery } from './dto/list-transactions.query';
 import {
-  type DepositResponse,
+  type PostedTransactionResponse,
   type TransactionPage,
   TransactionResponse,
 } from './dto/transaction-responses.dto';
 import { Transaction, TransactionStatus, TransactionType } from './entities/transaction.entity';
-import { PostingService } from './posting.service';
-import { TransactionNotFoundException } from './transaction.exceptions';
+import { type PostingRequest, PostingService } from './posting.service';
+import { SelfTransferException, TransactionNotFoundException } from './transaction.exceptions';
+
+export interface TransferDetails {
+  recipientWalletNumber: string;
+  amountPaise: bigint;
+  description: string | null;
+}
+
+interface OperationRequest {
+  userId: string;
+  operation: IdempotentOperation;
+  idempotencyKey: string;
+  amountPaise: bigint;
+  /** What else identifies the request, besides its amount and currency. */
+  parameters?: Readonly<Record<string, string>>;
+}
+
+/** What an operation decides for itself. Everything else is the same for all of them. */
+interface OperationPlan extends Pick<PostingRequest, 'type' | 'from' | 'to' | 'description'> {
+  counterparty: WalletHolder | null;
+}
 
 @Injectable()
 export class TransactionsService {
@@ -24,36 +46,65 @@ export class TransactionsService {
     private readonly posting: PostingService,
   ) {}
 
-  /** Adds simulated money to the user's own wallet, at most once per idempotency key. */
-  async deposit(
+  /** Adds simulated money to the user's own wallet. */
+  deposit(
     userId: string,
     amountPaise: bigint,
     idempotencyKey: string,
-  ): Promise<IdempotentResult<DepositResponse>> {
-    return this.idempotency.execute(
+  ): Promise<IdempotentResult<PostedTransactionResponse>> {
+    return this.postOnce(
+      { userId, operation: IdempotentOperation.Deposit, idempotencyKey, amountPaise },
+      (wallet) => ({
+        type: TransactionType.Deposit,
+        from: { system: SystemAccountCode.DepositClearing },
+        to: { walletId: wallet.id },
+        description: 'Simulated deposit',
+        counterparty: null,
+      }),
+    );
+  }
+
+  /** Takes simulated money out of the user's own wallet. Nothing is sent to a bank. */
+  withdraw(
+    userId: string,
+    amountPaise: bigint,
+    idempotencyKey: string,
+  ): Promise<IdempotentResult<PostedTransactionResponse>> {
+    return this.postOnce(
+      { userId, operation: IdempotentOperation.Withdrawal, idempotencyKey, amountPaise },
+      (wallet) => ({
+        type: TransactionType.Withdrawal,
+        from: { walletId: wallet.id },
+        to: { system: SystemAccountCode.WithdrawalClearing },
+        description: 'Simulated withdrawal',
+        counterparty: null,
+      }),
+    );
+  }
+
+  /** Moves simulated money from the user's own wallet to another customer's. */
+  transfer(
+    userId: string,
+    { recipientWalletNumber, amountPaise, description }: TransferDetails,
+    idempotencyKey: string,
+  ): Promise<IdempotentResult<PostedTransactionResponse>> {
+    return this.postOnce(
       {
         userId,
-        operation: IdempotentOperation.Deposit,
-        key: idempotencyKey,
-        parameters: { amountPaise: amountPaise.toString(), currency: CURRENCY },
+        operation: IdempotentOperation.Transfer,
+        idempotencyKey,
+        amountPaise,
+        parameters: { recipientWalletNumber, description: description ?? '' },
       },
-      async (manager) => {
-        const { id: walletId } = await this.wallets.getByOwner(userId, manager);
-        const { transaction, balances } = await this.posting.post(manager, {
-          type: TransactionType.Deposit,
-          initiatedByUserId: userId,
-          amountPaise,
-          from: { system: SystemAccountCode.DepositClearing },
-          to: { walletId },
-          description: 'Simulated deposit',
-        });
-
+      async (wallet, manager) => {
+        if (wallet.walletNumber === recipientWalletNumber) throw new SelfTransferException();
+        const recipient = await this.wallets.findRecipient(recipientWalletNumber, manager);
         return {
-          transactionId: transaction.id,
-          response: {
-            ...TransactionResponse.from(transaction, walletId),
-            resultingBalanceMinor: String(balances.get(walletId)),
-          },
+          type: TransactionType.Transfer,
+          from: { walletId: wallet.id },
+          to: { walletId: recipient.walletId },
+          description,
+          counterparty: recipient,
         };
       },
     );
@@ -69,6 +120,11 @@ export class TransactionsService {
 
     if (query.type) builder.andWhere('t.type = :type', { type: query.type });
     if (query.status) builder.andWhere('t.status = :status', { status: query.status });
+    if (query.direction === EntryDirection.Credit) {
+      builder.andWhere('t.destinationWalletId = :walletId');
+    } else if (query.direction === EntryDirection.Debit) {
+      builder.andWhere('t.sourceWalletId = :walletId');
+    }
     if (query.cursor) {
       const known = await this.visibleTo(userId, walletId)
         .andWhere('t.id = :cursor', { cursor: query.cursor })
@@ -86,18 +142,77 @@ export class TransactionsService {
     const rows = await builder.getMany();
     const items = rows.slice(0, query.limit);
     return {
-      items: items.map((transaction) => TransactionResponse.from(transaction, walletId)),
+      items: await this.describe(items, walletId),
       nextCursor: rows.length > query.limit ? (items.at(-1)?.id ?? null) : null,
     };
   }
 
   async get(userId: string, transactionId: string): Promise<TransactionResponse> {
     const { id: walletId } = await this.wallets.getByOwner(userId);
-    const transaction = await this.visibleTo(userId, walletId)
+    const transactions = await this.visibleTo(userId, walletId)
       .andWhere('t.id = :transactionId', { transactionId })
-      .getOne();
+      .getMany();
+    const [transaction] = await this.describe(transactions, walletId);
     if (!transaction) throw new TransactionNotFoundException();
-    return TransactionResponse.from(transaction, walletId);
+    return transaction;
+  }
+
+  /**
+   * The path shared by every operation. It reserves the idempotency key, plans and posts the
+   * movement, and stores the response, all in one database transaction. `plan` may read through
+   * the manager it receives, but the posting service checks everything again under lock.
+   */
+  private postOnce(
+    request: OperationRequest,
+    plan: (wallet: Wallet, manager: EntityManager) => OperationPlan | Promise<OperationPlan>,
+  ): Promise<IdempotentResult<PostedTransactionResponse>> {
+    const { userId, operation, idempotencyKey, amountPaise } = request;
+    const parameters = {
+      ...request.parameters,
+      amountPaise: amountPaise.toString(),
+      currency: CURRENCY,
+    };
+
+    return this.idempotency.execute(
+      { userId, operation, key: idempotencyKey, parameters },
+      async (manager) => {
+        const wallet = await this.wallets.getByOwner(userId, manager);
+        const { counterparty, ...movement } = await plan(wallet, manager);
+        const { transaction, balances } = await this.posting.post(manager, {
+          ...movement,
+          initiatedByUserId: userId,
+          amountPaise,
+        });
+
+        return {
+          transactionId: transaction.id,
+          response: {
+            ...TransactionResponse.from(transaction, wallet.id, counterparty),
+            resultingBalanceMinor: String(balances.get(wallet.id)),
+          },
+        };
+      },
+    );
+  }
+
+  private async describe(
+    transactions: Transaction[],
+    walletId: string,
+  ): Promise<TransactionResponse[]> {
+    const otherWalletId = (transaction: Transaction) =>
+      transaction.destinationWalletId === walletId
+        ? transaction.sourceWalletId
+        : transaction.destinationWalletId;
+    const others = new Set(transactions.map(otherWalletId).filter((id) => id !== null));
+    const holders = await this.wallets.findHolders([...others]);
+
+    return transactions.map((transaction) =>
+      TransactionResponse.from(
+        transaction,
+        walletId,
+        holders.get(otherWalletId(transaction) ?? '') ?? null,
+      ),
+    );
   }
 
   /** Owners see everything they started, and money from others only once it has arrived. */

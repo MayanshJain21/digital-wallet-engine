@@ -6,19 +6,19 @@ A simulated INR wallet platform designed around a double-entry ledger, with an e
 
 ## Status
 
-Authentication, wallets, the double-entry ledger and simulated deposits are in place. Transfers and withdrawals are not implemented yet.
+Authentication, wallets, the double-entry ledger, deposits, transfers and withdrawals are in place. Reversals are not implemented yet.
 
-| Area                                                                                  | Status    |
-| ------------------------------------------------------------------------------------- | --------- |
-| API foundation: configuration, logging, error handling, API docs                      | Available |
-| Web app foundation: landing page with live API status                                 | Available |
-| PostgreSQL schema with migrations and ledger integrity rules                          | Available |
-| Redis connection and health checks                                                    | Available |
-| Authentication and role-based access (API only)                                       | Available |
-| Wallets: automatic creation, balance and recipient lookup (API only)                  | Available |
-| Double-entry ledger, idempotent simulated deposits and transaction history (API only) | Available |
-| Transfers, withdrawals and reversals                                                  | Planned   |
-| Fraud rules, notifications and dashboards                                             | Planned   |
+| Area                                                                         | Status    |
+| ---------------------------------------------------------------------------- | --------- |
+| API foundation: configuration, logging, error handling, API docs             | Available |
+| Web app foundation: landing page with live API status                        | Available |
+| PostgreSQL schema with migrations and ledger integrity rules                 | Available |
+| Redis connection and health checks                                           | Available |
+| Authentication and role-based access (API only)                              | Available |
+| Wallets: automatic creation, balance and recipient lookup (API only)         | Available |
+| Double-entry ledger, deposits, transfers, withdrawals and history (API only) | Available |
+| Reversals and reconciliation                                                 | Planned   |
+| Fraud rules, notifications and dashboards                                    | Planned   |
 
 ## Technology
 
@@ -43,7 +43,7 @@ backend/              NestJS API
   src/rate-limiting/  Rate limits shared by all modules
   src/users/          Users and roles
   src/wallets/        Wallet creation and read endpoints
-  src/transactions/   Posting engine, deposits and history
+  src/transactions/   Posting engine, money movements and history
   src/idempotency/    Safe retries for financial requests
   src/ledger/         Double-entry ledger
   test/               End-to-end and database integration tests
@@ -185,6 +185,8 @@ The development web server forwards `/api` to port 3000. If you change `PORT`, u
 | GET    | `/api/v1/wallets/me/status`                 | Returns your wallet's status                                       |
 | GET    | `/api/v1/wallets/recipients/{walletNumber}` | Confirms the name behind a wallet number                           |
 | POST   | `/api/v1/transactions/deposit`              | Adds simulated money to your wallet                                |
+| POST   | `/api/v1/transactions/transfer`             | Sends simulated money to another wallet                            |
+| POST   | `/api/v1/transactions/withdraw`             | Takes simulated money out of your wallet                           |
 | GET    | `/api/v1/transactions`                      | Lists your transactions                                            |
 | GET    | `/api/v1/transactions/{id}`                 | Returns one of your transactions                                   |
 
@@ -239,6 +241,29 @@ Invoke-RestMethod 'http://localhost:3000/api/v1/transactions/deposit' -Method Po
 ```
 
 Both deposit calls return the same transaction, and the balance rises by ₹500.00 once. See [docs/ledger.md](docs/ledger.md) for the accounting rules, limits, locking and retry behaviour.
+
+### Transfers and withdrawals
+
+Transfers are addressed by wallet number. This example creates a second customer, sends them ₹200.00 and then withdraws ₹100.00:
+
+```powershell
+$transactions = 'http://localhost:3000/api/v1/transactions'
+$friend = @{ email = 'ravi@example.com'; password = 'correct horse battery'; fullName = 'Ravi Rao' }
+$null = Invoke-RestMethod "$api/register" -Method Post -ContentType 'application/json' -Body ($friend | ConvertTo-Json)
+$friendLogin = Invoke-RestMethod "$api/login" -Method Post -ContentType 'application/json' -Body (@{ email = $friend.email; password = $friend.password } | ConvertTo-Json)
+$friendWallet = Invoke-RestMethod 'http://localhost:3000/api/v1/wallets/me' -Headers @{ Authorization = "Bearer $($friendLogin.accessToken)" }
+
+$headers['Idempotency-Key'] = [guid]::NewGuid().ToString()
+$body = @{ recipientWalletIdentifier = $friendWallet.walletNumber; amountMinor = '20000'; description = 'Dinner' } | ConvertTo-Json
+Invoke-RestMethod "$transactions/transfer" -Method Post -Headers $headers -ContentType 'application/json' -Body $body
+
+$headers['Idempotency-Key'] = [guid]::NewGuid().ToString()
+Invoke-RestMethod "$transactions/withdraw" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"amountMinor":"10000"}'
+
+(Invoke-RestMethod "${transactions}?direction=DEBIT" -Headers $headers).items
+```
+
+Both customers see the transfer in their history, each with the other's wallet number and abbreviated name. Withdrawals are simulated: nothing is sent to a bank.
 
 Sign out with `Invoke-RestMethod "$api/logout" -Method Post -WebSession $session`. The access token stops working immediately.
 

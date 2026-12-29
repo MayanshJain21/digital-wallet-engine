@@ -1,9 +1,28 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { WalletStatus } from '../wallets/entities/wallet.entity';
 
 export class TransactionNotFoundException extends NotFoundException {
   constructor() {
     super({ code: 'TRANSACTION_NOT_FOUND', message: 'Transaction not found' });
+  }
+}
+
+export class SelfTransferException extends BadRequestException {
+  constructor() {
+    super({ code: 'SELF_TRANSFER', message: 'You cannot transfer money to your own wallet' });
+  }
+}
+
+/**
+ * Used when another customer's wallet is restricted or would exceed its balance limit. The sender
+ * is not told which, because both are private to the recipient.
+ */
+export class RecipientUnavailableException extends ConflictException {
+  constructor() {
+    super({
+      code: 'RECIPIENT_UNAVAILABLE',
+      message: 'The recipient cannot receive this transfer',
+    });
   }
 }
 

@@ -9,6 +9,7 @@ const DESCRIPTIONS: Partial<Record<HttpStatus, string>> = {
   [HttpStatus.NOT_FOUND]: 'The requested item does not exist.',
   [HttpStatus.CONFLICT]: 'The request conflicts with the current state.',
   [HttpStatus.TOO_MANY_REQUESTS]: 'Too many requests. See the Retry-After header.',
+  [HttpStatus.SERVICE_UNAVAILABLE]: 'A temporary failure. The same request can be sent again.',
 };
 
 /** Documents error responses, which all share one format. */

@@ -12,7 +12,7 @@ This document describes what is implemented. It grows as features are added.
 2. Helmet sets security headers, and CORS allows only the configured origins.
 3. Global guards require a valid access token, except on public routes, and then check roles. See [authentication.md](authentication.md).
 4. A global validation pipe checks input DTOs and rejects unknown properties.
-5. A global exception filter converts every failure to one response format. Unexpected errors are logged in full, but clients receive only a generic message.
+5. A global exception filter converts every failure to one response format. Unexpected errors are logged in full, but clients receive only a generic message. Lost connections, deadlocks and similar database conditions give `503 TEMPORARILY_UNAVAILABLE`, so clients know that a retry can succeed.
 
 `backend/src/app.setup.ts` holds this configuration and is shared by the server and the end-to-end tests.
 

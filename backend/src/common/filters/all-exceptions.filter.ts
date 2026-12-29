@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { isTemporaryDatabaseError } from '../../database/temporary-database-error';
 import type { ErrorDetail, ErrorResponse } from './error-response.dto';
 
 type ErrorSummary = Pick<ErrorResponse, 'statusCode' | 'code' | 'message' | 'details'>;
@@ -15,6 +16,12 @@ const INTERNAL_ERROR: ErrorSummary = {
   statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
   code: 'INTERNAL_SERVER_ERROR',
   message: 'An unexpected error occurred',
+};
+
+const TEMPORARILY_UNAVAILABLE: ErrorSummary = {
+  statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+  code: 'TEMPORARILY_UNAVAILABLE',
+  message: 'The service is temporarily unavailable. Please try again.',
 };
 
 /** Gives every failure the same shape and keeps internal error details out of responses. */
@@ -62,7 +69,7 @@ function summarize(exception: unknown): ErrorSummary {
     };
   }
 
-  return INTERNAL_ERROR;
+  return isTemporaryDatabaseError(exception) ? TEMPORARILY_UNAVAILABLE : INTERNAL_ERROR;
 }
 
 function summarizeHttpException(exception: HttpException): ErrorSummary {

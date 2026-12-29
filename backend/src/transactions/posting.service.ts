@@ -12,6 +12,7 @@ import { generateTransactionReference } from './transaction-reference';
 import {
   BalanceLimitExceededException,
   InsufficientFundsException,
+  RecipientUnavailableException,
   WalletNotActiveException,
 } from './transaction.exceptions';
 
@@ -52,17 +53,18 @@ export class PostingService {
     const destinationWalletId = walletIdOf(request.to);
     const wallets = await this.lockWallets(manager, [sourceWalletId, destinationWalletId]);
 
-    const balances = new Map<string, bigint>();
-    for (const wallet of wallets) {
-      if (wallet.status !== WalletStatus.Active) throw new WalletNotActiveException(wallet.status);
+    const source = wallets.find((wallet) => wallet.id === sourceWalletId);
+    const destination = wallets.find((wallet) => wallet.id === destinationWalletId);
 
-      const isSource = wallet.id === sourceWalletId;
-      const balance = wallet.balancePaise + (isSource ? -amountPaise : amountPaise);
-      if (balance < 0n) throw new InsufficientFundsException();
-      if (!isSource && balance > MAX_WALLET_BALANCE_PAISE) {
-        throw new BalanceLimitExceededException();
-      }
-      balances.set(wallet.id, balance);
+    // The payer is checked first, so the error does not depend on the order of the wallet IDs.
+    const balances = new Map<string, bigint>();
+    if (source) balances.set(source.id, balanceAfterDebit(source, amountPaise));
+    if (destination) {
+      const paidByAnotherCustomer = source !== undefined;
+      balances.set(
+        destination.id,
+        balanceAfterCredit(destination, amountPaise, paidByAnotherCustomer),
+      );
     }
 
     const transaction = await manager.save(Transaction, {
@@ -107,6 +109,30 @@ export class PostingService {
     if (wallets.length !== walletIds.length) throw new Error('A wallet in the posting is missing');
     return wallets;
   }
+}
+
+function balanceAfterDebit(wallet: Wallet, amountPaise: bigint): bigint {
+  if (wallet.status !== WalletStatus.Active) throw new WalletNotActiveException(wallet.status);
+  const balance = wallet.balancePaise - amountPaise;
+  if (balance < 0n) throw new InsufficientFundsException();
+  return balance;
+}
+
+function balanceAfterCredit(
+  wallet: Wallet,
+  amountPaise: bigint,
+  paidByAnotherCustomer: boolean,
+): bigint {
+  const balance = wallet.balancePaise + amountPaise;
+  const isActive = wallet.status === WalletStatus.Active;
+  const exceedsLimit = balance > MAX_WALLET_BALANCE_PAISE;
+
+  if (paidByAnotherCustomer && (!isActive || exceedsLimit)) {
+    throw new RecipientUnavailableException();
+  }
+  if (!isActive) throw new WalletNotActiveException(wallet.status);
+  if (exceedsLimit) throw new BalanceLimitExceededException();
+  return balance;
 }
 
 function walletIdOf(party: LedgerParty): string | null {
